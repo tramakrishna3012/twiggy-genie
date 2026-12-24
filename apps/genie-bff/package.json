@@ -1,0 +1,32 @@
+{
+  "name": "@twiggy/genie-bff",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Genie Agent BFF: LLM/deterministic MCP tool-calling orchestrator, SSE chat stream, and API/MCP proxy.",
+  "type": "module",
+  "main": "./src/app.ts",
+  "exports": {
+    ".": "./src/app.ts"
+  },
+  "scripts": {
+    "dev": "tsx watch src/index.ts",
+    "start": "tsx src/index.ts",
+    "test": "vitest run",
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.25.0",
+    "@twiggy/shared": "*",
+    "express": "^5.3.0",
+    "tsx": "^4.23.16",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@twiggy/commerce-api": "*",
+    "@twiggy/mcp-server": "*",
+    "@types/express": "^5.0.6",
+    "@types/node": "^24.19.5",
+    "typescript": "^7.1.2",
+    "vitest": "^5.1.2"
+  }
+}

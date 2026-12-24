@@ -1,0 +1,26 @@
+{
+  "name": "twiggy-genie",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Twiggy Genie: conversational food ordering over MCP (India AI Open, Round 2).",
+  "type": "module",
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "engines": {
+    "node": ">=20.11"
+  },
+  "scripts": {
+    "test": "npm run test --workspaces --if-present",
+    "typecheck": "npm run typecheck --workspaces --if-present",
+    "build": "npm run build -w @twiggy/web",
+    "seed": "npm run seed -w @twiggy/commerce-api",
+    "eval": "tsx scripts/eval.ts",
+    "dev:commerce": "npm run dev -w @twiggy/commerce-api",
+    "dev:mcp": "npm run dev -w @twiggy/mcp-server",
+    "dev:bff": "npm run dev -w @twiggy/genie-bff",
+    "dev:web": "npm run dev -w @twiggy/web",
+    "start:commerce": "npm run start -w @twiggy/commerce-api"
+  }
+}
