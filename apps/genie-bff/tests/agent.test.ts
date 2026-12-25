@@ -3,9 +3,11 @@ import { createCommerceApp, openDatabase, seedDatabase } from '@twiggy/commerce-
 import { createMcpApp } from '@twiggy/mcp-server';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi, type MockInstance } from 'vitest';
 import {
+  OPENCODE_FREE_MODELS,
   OPENROUTER_DEFAULT_MODEL,
   OPENROUTER_FALLBACK_MODEL,
   callLlmStep,
+  clearExhaustedModels,
   detectLlmConfig,
   parseToolArguments,
 } from '../src/agent/llm.js';
@@ -426,5 +428,48 @@ describe('Gemini provider (REST generateContent + functionDeclarations)', () => 
       },
       { role: 'user', parts: [{ functionResponse: { name: 'get_profile', response: { user: { diet: 'veg' } } } }] },
     ]);
+  });
+
+  it('auto-switches across OpenCode free models on 429 quota without losing conversation context', async () => {
+    clearExhaustedModels();
+    delete process.env.OPENROUTER_API_KEY;
+    process.env.LLM_PROVIDER = 'opencode';
+    process.env.OPENCODE_API_KEY = 'oc_sk_test';
+    process.env.LLM_MAX_RETRIES = '0';
+
+    const cfg = detectLlmConfig();
+    expect(cfg?.provider).toBe('opencode');
+    expect(cfg?.model).toBe(OPENCODE_FREE_MODELS[0]);
+    expect(cfg?.fallbackModels).toEqual([...OPENCODE_FREE_MODELS]);
+
+    const seenModels: string[] = [];
+    const seenMessages: unknown[] = [];
+    mockLlmEndpoint('https://opencode.ai/inference/openai/v1/chat/completions', (call, idx) => {
+      seenModels.push(call.body.model);
+      seenMessages.push(call.body.messages);
+      if (idx === 0) {
+        return completion({
+          content: '',
+          tool_calls: [{ id: 'tc_oc_1', type: 'function', function: { name: 'get_profile', arguments: '{}' } }],
+        });
+      }
+      if (idx === 1) {
+        return new Response(JSON.stringify({ error: { message: 'Quota exceeded' } }), { status: 429 });
+      }
+      return completion({ content: 'You are veg in Bengaluru with peanut allergy.' });
+    });
+
+    const token = await getEvalToken({ diet: 'veg', allergens: ['peanut'], city: 'Bengaluru', budget: 500 });
+    const { events, done } = await sendChat(token, 'check my profile', 'conv_opencode_switch');
+
+    expect(done.reply).toBe('You are veg in Bengaluru with peanut allergy.');
+    expect(seenModels).toEqual([
+      'nemotron-3.5-lightning-free',
+      'nemotron-3.5-lightning-free',
+      'nemotron-3.5-super-vl-free',
+    ]);
+    const switchedMsgs = seenMessages[2] as Array<{ role: string }>;
+    expect(switchedMsgs.map((m) => m.role)).toEqual(['system', 'user', 'assistant', 'tool']);
+    expect(events.some((e) => e.type === 'llm_switched' && e.to === 'nemotron-3.5-super-vl-free')).toBe(true);
   });
 });

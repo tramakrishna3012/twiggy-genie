@@ -1,5 +1,14 @@
 import { runDeterministicTurn, type ConversationState } from './deterministic.js';
-import { LlmApiError, callLlmStep, detectLlmConfig, type LlmConfig, type LlmMessage, type LlmStepResult } from './llm.js';
+import {
+  LlmApiError,
+  callLlmStep,
+  detectLlmConfig,
+  getCandidateModels,
+  markModelExhausted,
+  type LlmConfig,
+  type LlmMessage,
+  type LlmStepResult,
+} from './llm.js';
 import { McpSessionBridge, type ToolTraceEntry } from './mcpBridge.js';
 
 export type LlmFallbackReason = 'rate_limited' | 'upstream_unavailable' | 'network_error' | 'request_rejected' | 'unexpected_error';
@@ -11,6 +20,7 @@ export type ChatSseEvent =
   | { type: 'cart_updated' }
   | { type: 'confirmation_required'; confirmation: unknown }
   | { type: 'order_placed'; order: unknown }
+  | { type: 'llm_switched'; provider: string; from: string; to: string; reason: LlmFallbackReason }
   | { type: 'llm_fallback'; provider: string; model: string; reason: LlmFallbackReason; status?: number }
   | { type: 'done'; reply: string; conversation_id: string; tool_calls: ToolTraceEntry[] };
 
@@ -163,10 +173,38 @@ async function runLlmTurn(
     messages.push({ role: 'tool', tool_call_id: tc.id, content: JSON.stringify(entry.result) });
   };
 
+  const candidates = getCandidateModels(llmConfig);
+  let modelIdx = 0;
+
+  const callWithAutoSwitch = async (): Promise<LlmStepResult> => {
+    let lastError: unknown;
+    while (modelIdx < candidates.length) {
+      const activeModel = candidates[modelIdx];
+      try {
+        return await callLlmStep({ ...llmConfig, model: activeModel }, messages, tools);
+      } catch (err) {
+        lastError = err;
+        const { reason } = classifyLlmError(err);
+        const isQuotaOrTransient =
+          !(err instanceof LlmApiError) || err.retryable || err.status === 402 || err.status === 403 || err.status === 404;
+        if (!isQuotaOrTransient) throw err;
+
+        markModelExhausted(activeModel);
+        modelIdx++;
+        if (modelIdx < candidates.length) {
+          const nextModel = candidates[modelIdx];
+          console.warn(`[genie] ${llmConfig.provider}/${activeModel} hit ${reason}; auto-switching to ${nextModel} with full context`);
+          opts.onEvent({ type: 'llm_switched', provider: llmConfig.provider, from: activeModel, to: nextModel, reason });
+        }
+      }
+    }
+    throw lastError;
+  };
+
   for (let step = 0; step < MAX_LLM_STEPS; step++) {
     let stepRes: LlmStepResult;
     try {
-      stepRes = await callLlmStep(llmConfig, messages, tools);
+      stepRes = await callWithAutoSwitch();
     } catch (error) {
       return { ok: false, error, placedOrder };
     }

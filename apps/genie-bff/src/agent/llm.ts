@@ -1,7 +1,22 @@
 import { randomUUID } from 'node:crypto';
 import type { McpToolDef } from './mcpBridge.js';
 
-export type LlmProvider = 'anthropic' | 'openai' | 'openrouter' | 'groq' | 'gemini';
+export type LlmProvider = 'opencode' | 'anthropic' | 'openai' | 'openrouter' | 'groq' | 'gemini';
+
+/** Ordered pool of OpenCode free models; auto-switched on quota/rate-limit without losing context. */
+export const OPENCODE_FREE_MODELS = [
+  'nemotron-3.5-lightning-free',
+  'nemotron-3.5-super-vl-free',
+  'deepseek-v4.1-flash-free',
+  'mimo-v2.6-flash-free',
+  'muse-ember-1.1-free',
+  'hy4-flash-free',
+  'flint-v1.1-free',
+  'iceman-free',
+  'big-pickle',
+] as const;
+
+export const OPENCODE_DEFAULT_BASE_URL = 'https://opencode.ai/inference/openai/v1';
 
 /** Default OpenRouter model: NVIDIA Nemotron on the free tier. Override with LLM_MODEL. */
 export const OPENROUTER_DEFAULT_MODEL = 'nvidia/nemotron-3.5-lightning:free';
@@ -40,6 +55,10 @@ export interface LlmConfig {
   provider: LlmProvider;
   apiKey: string;
   model: string;
+  /** Optional custom OpenAI-compatible base URL (e.g. OpenCode inference). */
+  baseUrl?: string;
+  /** Ordered fallback models to auto-switch to on 429/quota/5xx without losing context. */
+  fallbackModels?: string[];
   /** Sent to OpenRouter as HTTP-Referer for app attribution. */
   publicBaseUrl?: string;
   /** Retries per step for 429/5xx/network failures (default 1). */
@@ -66,12 +85,40 @@ export class LlmApiError extends Error {
 }
 
 const PROVIDER_LABEL: Record<LlmProvider, string> = {
+  opencode: 'OpenCode',
   anthropic: 'Anthropic',
   openai: 'OpenAI',
   openrouter: 'OpenRouter',
   groq: 'Groq',
   gemini: 'Gemini',
 };
+
+const MODEL_COOLDOWN_MS = 5 * 60_000;
+const exhaustedModels = new Map<string, number>();
+
+export function markModelExhausted(model: string, cooldownMs = MODEL_COOLDOWN_MS): void {
+  exhaustedModels.set(model, Date.now() + cooldownMs);
+}
+
+export function clearExhaustedModels(): void {
+  exhaustedModels.clear();
+}
+
+export function isModelExhausted(model: string): boolean {
+  const until = exhaustedModels.get(model);
+  if (!until) return false;
+  if (Date.now() >= until) {
+    exhaustedModels.delete(model);
+    return false;
+  }
+  return true;
+}
+
+export function getCandidateModels(config: LlmConfig): string[] {
+  const all = [config.model, ...(config.fallbackModels ?? [])].filter((m, i, a) => Boolean(m) && a.indexOf(m) === i);
+  const healthy = all.filter((m) => !isModelExhausted(m));
+  return healthy.length > 0 ? healthy : all;
+}
 
 function intEnv(raw: string | undefined, def: number, min: number, max: number): number {
   const n = Number(raw?.trim());
@@ -83,15 +130,32 @@ export function detectLlmConfig(env: NodeJS.ProcessEnv = process.env): LlmConfig
   if (forced === 'deterministic') return null;
 
   const wants = (p: LlmProvider) => !forced || forced === p;
-  const make = (provider: LlmProvider, apiKey: string, defaultModel: string): LlmConfig => ({
+  const fallbackFromEnv = env.LLM_FALLBACK_MODELS?.split(',')
+    .map((s) => s.trim())
+    .filter(Boolean);
+  const make = (
+    provider: LlmProvider,
+    apiKey: string,
+    defaultModel: string,
+    extra: Partial<LlmConfig> = {},
+  ): LlmConfig => ({
     provider,
     apiKey,
     model: env.LLM_MODEL?.trim() || defaultModel,
+    ...(fallbackFromEnv?.length ? { fallbackModels: fallbackFromEnv } : {}),
     publicBaseUrl: env.PUBLIC_BASE_URL?.trim() || DEFAULT_PUBLIC_BASE_URL,
     maxRetries: intEnv(env.LLM_MAX_RETRIES, 1, 0, 5),
     timeoutMs: intEnv(env.LLM_TIMEOUT_MS, 30_000, 1_000, 120_000),
+    ...extra,
   });
 
+  const opencodeKey = env.OPENCODE_API_KEY?.trim();
+  if (wants('opencode') && opencodeKey) {
+    return make('opencode', opencodeKey, OPENCODE_FREE_MODELS[0], {
+      baseUrl: (env.OPENCODE_BASE_URL?.trim() || OPENCODE_DEFAULT_BASE_URL).replace(/\/$/, ''),
+      fallbackModels: fallbackFromEnv?.length ? fallbackFromEnv : [...OPENCODE_FREE_MODELS],
+    });
+  }
   const anthropicKey = env.ANTHROPIC_API_KEY?.trim();
   if (wants('anthropic') && anthropicKey) return make('anthropic', anthropicKey, 'claude-3-5-sonnet-latest');
   const openaiKey = env.OPENAI_API_KEY?.trim();
@@ -290,7 +354,8 @@ async function callAnthropic(config: LlmConfig, messages: LlmMessage[], tools: M
   return { text, toolCalls };
 }
 
-const OPENAI_COMPATIBLE_ENDPOINTS: Record<'openai' | 'openrouter' | 'groq', string> = {
+const OPENAI_COMPATIBLE_ENDPOINTS: Record<'opencode' | 'openai' | 'openrouter' | 'groq', string> = {
+  opencode: `${OPENCODE_DEFAULT_BASE_URL}/chat/completions`,
   openai: 'https://api.openai.com/v1/chat/completions',
   openrouter: 'https://openrouter.ai/api/v1/chat/completions',
   groq: 'https://api.groq.com/openai/v1/chat/completions',
@@ -342,7 +407,12 @@ async function callOpenAiCompatible(config: LlmConfig, messages: LlmMessage[], t
     if (config.model === OPENROUTER_DEFAULT_MODEL) body.models = [config.model, OPENROUTER_FALLBACK_MODEL];
   }
 
-  const data = (await postJson(config, OPENAI_COMPATIBLE_ENDPOINTS[provider], headers, body)) as OpenAiChatResponse;
+  const endpoint =
+    provider === 'opencode' && config.baseUrl
+      ? `${config.baseUrl.replace(/\/$/, '')}/chat/completions`
+      : OPENAI_COMPATIBLE_ENDPOINTS[provider];
+
+  const data = (await postJson(config, endpoint, headers, body)) as OpenAiChatResponse;
   const msg = data.choices?.[0]?.message;
   if (!msg) throw new LlmApiError(config.provider, 502, `${PROVIDER_LABEL[config.provider]} returned no choices`);
 
