@@ -1,9 +1,13 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
   AlertTriangle,
+  Bike,
+  Check,
   CheckCircle2,
+  ChefHat,
   ChevronDown,
   ChevronRight,
+  ClipboardCheck,
   Clock,
   Cpu,
   LogOut,
@@ -11,17 +15,21 @@ import {
   Mic,
   MicOff,
   Minus,
+  PackageCheck,
   Plus,
   Send,
   ShieldCheck,
   ShoppingBag,
   Sparkles,
+  Store,
   Trash2,
   Terminal,
   User,
   XCircle,
+  type LucideIcon,
 } from 'lucide-react';
 import {
+  type AuthResponse,
   cancelOrderApi,
   clearCartApi,
   createEvalToken,
@@ -38,6 +46,15 @@ import type { CartView, ChatMessage, ConfirmationView, OrderView, ToolTraceEntry
 const CITIES = ['Bengaluru', 'Mumbai', 'Delhi', 'Hyderabad', 'Chennai', 'Pune'] as const;
 const ALLERGENS = ['peanut', 'dairy', 'gluten', 'shellfish', 'soy', 'egg', 'tree_nut'] as const;
 const ORDER_STEPS = ['PLACED', 'ACCEPTED', 'PREPARING', 'OUT_FOR_DELIVERY', 'DELIVERED'] as const;
+type OrderStep = (typeof ORDER_STEPS)[number];
+
+const STEP_META: Record<OrderStep, { label: string; caption: string; icon: LucideIcon }> = {
+  PLACED: { label: 'Placed', caption: 'Order placed — waiting for the restaurant', icon: ClipboardCheck },
+  ACCEPTED: { label: 'Accepted', caption: 'Restaurant accepted your order', icon: Store },
+  PREPARING: { label: 'Preparing', caption: 'Your food is being freshly prepared', icon: ChefHat },
+  OUT_FOR_DELIVERY: { label: 'On the way', caption: 'Rider is on the way to you', icon: Bike },
+  DELIVERED: { label: 'Delivered', caption: 'Delivered — enjoy your meal!', icon: PackageCheck },
+};
 
 const QUICK_PROMPTS = [
   'order something spicy under 300 that arrives in 30 minutes, no peanuts, I am vegetarian',
@@ -59,12 +76,287 @@ function formatPaise(paise: number): string {
 
 function MotionBackground() {
   return (
-    <div aria-hidden="true" className="pointer-events-none fixed inset-0 z-0 overflow-hidden bg-[#05070d]">
-      <div className="aurora-orb-1 absolute -left-32 -top-32 h-[540px] w-[540px] rounded-full bg-amber-500/20 blur-[130px]" />
-      <div className="aurora-orb-2 absolute -bottom-40 -right-24 h-[620px] w-[620px] rounded-full bg-emerald-500/15 blur-[150px]" />
-      <div className="aurora-orb-3 absolute left-1/3 top-1/3 h-[440px] w-[440px] rounded-full bg-indigo-500/15 blur-[140px]" />
-      <div className="bg-mesh-grid absolute inset-0 opacity-40" />
-      <div className="absolute inset-0 bg-gradient-to-b from-transparent via-[#05070d]/30 to-[#05070d]/85" />
+    <div aria-hidden="true" className="pointer-events-none fixed inset-0 z-0 overflow-hidden bg-[#04050b]">
+      <div className="aurora-sheen" />
+      <div className="aurora-orb aurora-gold -left-40 -top-40 h-[620px] w-[620px]" />
+      <div className="aurora-orb aurora-emerald -bottom-48 -right-32 h-[700px] w-[700px]" />
+      <div className="aurora-orb aurora-violet left-[30%] top-[22%] h-[560px] w-[560px]" />
+      <div className="aurora-orb aurora-rose right-[18%] -top-24 h-[380px] w-[380px]" />
+      <div className="bg-mesh-grid absolute inset-0 opacity-50" />
+      <div className="aurora-vignette absolute inset-0" />
+    </div>
+  );
+}
+
+/** Genie emblem with a rotating conic highlight ring and a breathing radial halo behind it. */
+function GenieEmblem({ size = 'lg' }: { size?: 'sm' | 'lg' }) {
+  const box = size === 'lg' ? 'h-16 w-16 rounded-[22px]' : 'h-11 w-11 rounded-2xl';
+  const icon = size === 'lg' ? 'h-8 w-8' : 'h-5 w-5';
+  const ringInset = size === 'lg' ? '-inset-3' : '-inset-2';
+  const haloInset = size === 'lg' ? '-inset-8' : '-inset-5';
+  return (
+    <div className={`relative shrink-0 ${size === 'lg' ? 'mx-auto h-16 w-16' : 'h-11 w-11'}`}>
+      <div aria-hidden="true" className={`genie-halo absolute ${haloInset}`} />
+      <div aria-hidden="true" className={`genie-ring-glow absolute ${ringInset} opacity-70`} />
+      <div aria-hidden="true" className={`genie-ring absolute ${ringInset}`} />
+      <div
+        className={`relative flex ${box} items-center justify-center bg-gradient-to-br from-amber-300 via-amber-400 to-amber-600 text-slate-950 shadow-[0_10px_40px_-8px_rgba(251,191,36,0.6)] ring-1 ring-white/30`}
+      >
+        <Sparkles className={icon} />
+      </div>
+    </div>
+  );
+}
+
+/** Animated streaming waveform shown while Genie is thinking or running MCP tools. */
+function ThinkingIndicator({ label }: { label: string }) {
+  return (
+    <div className="flex items-center gap-2.5 py-0.5" role="status" aria-live="polite">
+      <div aria-hidden="true" className="genie-wave flex h-4 items-end gap-[3px]">
+        {[0, 1, 2, 3, 4].map((i) => (
+          <span key={i} style={{ animationDelay: `${i * 0.13}s` }} />
+        ))}
+      </div>
+      <span className="genie-shimmer-text text-xs font-medium tracking-wide">{label}</span>
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Lightweight markdown: **bold**, *italic*, `code`, "- bullet", "1. numbered", "# heading"
+// ---------------------------------------------------------------------------
+
+type MdBlock =
+  | { kind: 'p'; lines: string[] }
+  | { kind: 'h'; text: string }
+  | { kind: 'ul'; items: string[] }
+  | { kind: 'ol'; items: Array<{ n: string; text: string }> };
+
+// Unclosed `**` / backtick (mid-stream) runs to end of line so raw markers never flash in the bubble.
+const INLINE_MD_RE = /(\*\*[^*\n]+?(?:\*\*|$)|`[^`\n]+(?:`|$)|\*(?![\s*])[^*\n]+?(?<!\s)\*)/g;
+
+function parseMarkdownBlocks(content: string): MdBlock[] {
+  const blocks: MdBlock[] = [];
+  for (const raw of content.replace(/\r\n?/g, '\n').split('\n')) {
+    const last = blocks[blocks.length - 1];
+    const bullet = /^\s*[-*•]\s+(.*)$/.exec(raw);
+    const numbered = /^\s*(\d+)[.)]\s+(.*)$/.exec(raw);
+    const heading = /^\s*#{1,6}\s+(.*)$/.exec(raw);
+    if (bullet) {
+      const text = bullet[1] ?? '';
+      if (last?.kind === 'ul') last.items.push(text);
+      else blocks.push({ kind: 'ul', items: [text] });
+    } else if (numbered) {
+      const item = { n: numbered[1] ?? '', text: numbered[2] ?? '' };
+      if (last?.kind === 'ol') last.items.push(item);
+      else blocks.push({ kind: 'ol', items: [item] });
+    } else if (heading) {
+      blocks.push({ kind: 'h', text: heading[1] ?? '' });
+    } else if (raw.trim() === '') {
+      // Blank line closes the current block; the next text starts a new paragraph.
+      if (last && !(last.kind === 'p' && last.lines.length === 0)) blocks.push({ kind: 'p', lines: [] });
+    } else if (last?.kind === 'p') {
+      last.lines.push(raw);
+    } else {
+      blocks.push({ kind: 'p', lines: [raw] });
+    }
+  }
+  return blocks.filter((b) => !(b.kind === 'p' && b.lines.length === 0));
+}
+
+function FormattedMessage({
+  content,
+  tone,
+  trailing,
+}: {
+  content: string;
+  tone: 'assistant' | 'user';
+  trailing?: React.ReactNode;
+}) {
+  const strongCls = tone === 'assistant' ? 'font-semibold text-white' : 'font-semibold text-slate-950';
+  const emCls = tone === 'assistant' ? 'italic text-slate-200' : 'italic';
+  const codeCls =
+    tone === 'assistant'
+      ? 'rounded-md border border-white/10 bg-white/10 px-1.5 py-[1px] font-mono text-[0.85em] text-amber-200'
+      : 'rounded-md bg-black/10 px-1.5 py-[1px] font-mono text-[0.85em] text-slate-900';
+  const bulletCls = tone === 'assistant' ? 'bg-amber-400/80' : 'bg-slate-900/70';
+  const numCls = tone === 'assistant' ? 'text-amber-300' : 'text-slate-900';
+
+  const inline = (text: string, key: string): React.ReactNode[] => {
+    const out: React.ReactNode[] = [];
+    let cursor = 0;
+    let i = 0;
+    const plain = (s: string) => s.replace(/\*\*/g, '');
+    for (const m of text.matchAll(INLINE_MD_RE)) {
+      const idx = m.index ?? 0;
+      const tok = m[0];
+      if (idx > cursor) out.push(plain(text.slice(cursor, idx)));
+      if (tok.startsWith('**')) {
+        out.push(
+          <strong key={`${key}-${i}`} className={strongCls}>
+            {tok.slice(2).replace(/\*\*$/, '')}
+          </strong>,
+        );
+      } else if (tok.startsWith('`')) {
+        out.push(
+          <code key={`${key}-${i}`} className={codeCls}>
+            {tok.slice(1).replace(/`$/, '')}
+          </code>,
+        );
+      } else {
+        out.push(
+          <em key={`${key}-${i}`} className={emCls}>
+            {tok.slice(1, -1)}
+          </em>,
+        );
+      }
+      cursor = idx + tok.length;
+      i += 1;
+    }
+    if (cursor < text.length) out.push(plain(text.slice(cursor)));
+    return out;
+  };
+
+  const blocks = parseMarkdownBlocks(content);
+  const lastIdx = blocks.length - 1;
+
+  return (
+    <div className="space-y-2">
+      {blocks.map((b, bi) => {
+        const tail = bi === lastIdx ? trailing : null;
+        if (b.kind === 'h') {
+          return (
+            <p key={bi} className={`${strongCls} tracking-tight`}>
+              {inline(b.text, `h${bi}`)}
+              {tail}
+            </p>
+          );
+        }
+        if (b.kind === 'ul') {
+          return (
+            <ul key={bi} className="space-y-1">
+              {b.items.map((it, ii) => (
+                <li key={ii} className="flex gap-2">
+                  <span aria-hidden="true" className={`mt-[0.6em] h-1.5 w-1.5 shrink-0 rounded-full ${bulletCls}`} />
+                  <span className="min-w-0">
+                    {inline(it, `u${bi}-${ii}`)}
+                    {ii === b.items.length - 1 && tail}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          );
+        }
+        if (b.kind === 'ol') {
+          return (
+            <ol key={bi} className="space-y-1">
+              {b.items.map((it, ii) => (
+                <li key={ii} className="flex gap-2">
+                  <span className={`min-w-[1.1rem] shrink-0 font-semibold tabular-nums ${numCls}`}>{it.n}.</span>
+                  <span className="min-w-0">
+                    {inline(it.text, `o${bi}-${ii}`)}
+                    {ii === b.items.length - 1 && tail}
+                  </span>
+                </li>
+              ))}
+            </ol>
+          );
+        }
+        return (
+          <p key={bi}>
+            {b.lines.map((ln, li) => (
+              <React.Fragment key={li}>
+                {li > 0 && <br />}
+                {inline(ln, `p${bi}-${li}`)}
+              </React.Fragment>
+            ))}
+            {tail}
+          </p>
+        );
+      })}
+      {blocks.length === 0 && trailing}
+    </div>
+  );
+}
+
+/** Horizontal animated progress bar with pulsing step nodes. */
+function OrderProgress({ status, etaMinutes }: { status: OrderStep; etaMinutes: number }) {
+  const curIdx = ORDER_STEPS.indexOf(status);
+  const delivered = status === 'DELIVERED';
+  const pct = (Math.max(curIdx, 0) / (ORDER_STEPS.length - 1)) * 100;
+  const meta = STEP_META[status];
+
+  return (
+    <div className="mt-4">
+      <div
+        role="progressbar"
+        aria-label="Order progress"
+        aria-valuemin={1}
+        aria-valuemax={ORDER_STEPS.length}
+        aria-valuenow={curIdx + 1}
+        aria-valuetext={meta.label}
+        className="relative"
+      >
+        {/* Track spans node centres: columns are 20% wide, so centres sit at 10% … 90%. */}
+        <div className="absolute left-[10%] right-[10%] top-[13px] h-[3px] overflow-hidden rounded-full bg-white/10">
+          <div
+            className="tracker-fill h-full rounded-full"
+            data-complete={delivered ? 'true' : 'false'}
+            style={{ width: `${pct}%` }}
+          />
+        </div>
+        <ol className="relative grid grid-cols-5">
+          {ORDER_STEPS.map((st, idx) => {
+            const done = idx < curIdx || (delivered && idx === curIdx);
+            const active = idx === curIdx && !delivered;
+            const Icon = STEP_META[st].icon;
+            return (
+              <li key={st} className="flex min-w-0 flex-col items-center gap-1.5">
+                <span
+                  className={`relative flex h-[28px] w-[28px] items-center justify-center rounded-full border transition-colors duration-500 ${
+                    active
+                      ? 'tracker-node-active border-amber-300/80 bg-gradient-to-br from-amber-300 to-amber-500 text-slate-950'
+                      : done
+                        ? 'tracker-node-done border-emerald-300/50 bg-gradient-to-br from-emerald-400 to-emerald-600 text-slate-950 shadow-[0_0_12px_rgba(52,211,153,0.45)]'
+                        : 'border-white/15 bg-slate-900/80 text-slate-500'
+                  }`}
+                >
+                  {done ? <Check className="h-3.5 w-3.5" strokeWidth={3} /> : <Icon className="h-3.5 w-3.5" />}
+                </span>
+                <span
+                  className={`w-full truncate text-center text-[10px] leading-tight ${
+                    active ? 'font-semibold text-amber-200' : done ? 'font-medium text-slate-200' : 'text-slate-500'
+                  }`}
+                >
+                  {STEP_META[st].label}
+                </span>
+              </li>
+            );
+          })}
+        </ol>
+      </div>
+
+      <div
+        className={`mt-3.5 flex items-center gap-2 rounded-xl border px-3 py-2 ${
+          delivered ? 'border-emerald-400/25 bg-emerald-500/10 text-emerald-200' : 'border-white/10 bg-white/5 text-slate-200'
+        }`}
+        aria-live="polite"
+      >
+        {delivered ? (
+          <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-400" />
+        ) : (
+          <span aria-hidden="true" className="relative flex h-2 w-2 shrink-0">
+            <span className="absolute inline-flex h-full w-full rounded-full bg-amber-400 opacity-75 motion-safe:animate-ping" />
+            <span className="relative inline-flex h-2 w-2 rounded-full bg-amber-400" />
+          </span>
+        )}
+        <span className="min-w-0 flex-1 truncate">{meta.caption}</span>
+        {!delivered && etaMinutes > 0 && (
+          <span className="shrink-0 rounded-full bg-black/30 px-2 py-0.5 font-mono text-[10px] text-amber-300">
+            ETA {etaMinutes}m
+          </span>
+        )}
+      </div>
     </div>
   );
 }
@@ -74,9 +366,10 @@ function ToolTraceList({ calls }: { calls: ToolTraceEntry[] }) {
   if (!calls.length) return null;
 
   return (
-    <div className="mt-2.5 overflow-hidden rounded-xl border border-white/10 bg-black/35 text-xs backdrop-blur-md">
+    <div className="mt-2.5 w-full min-w-0 max-w-full overflow-hidden rounded-xl border border-white/10 bg-black/35 text-xs backdrop-blur-md">
       <button
         type="button"
+        aria-expanded={open}
         onClick={() => setOpen((v) => !v)}
         className="flex w-full items-center justify-between px-3 py-2 text-slate-300 transition hover:bg-white/5 hover:text-white"
       >
@@ -89,14 +382,16 @@ function ToolTraceList({ calls }: { calls: ToolTraceEntry[] }) {
       {open && (
         <div className="space-y-2 border-t border-white/10 p-2.5">
           {calls.map((tc) => (
-            <div key={tc.id} className="rounded-lg border border-white/5 bg-black/50 p-2.5 font-mono text-[11px]">
-              <div className="flex items-center justify-between gap-2">
-                <span className={tc.isError ? 'text-rose-400' : 'text-emerald-400'}>
+            <div key={tc.id} className="min-w-0 rounded-lg border border-white/5 bg-black/50 p-2.5 font-mono text-[11px]">
+              <div className="flex min-w-0 items-start justify-between gap-2">
+                <span
+                  className={`min-w-0 [overflow-wrap:anywhere] ${tc.isError ? 'text-rose-400' : 'text-emerald-400'}`}
+                >
                   {tc.name}({JSON.stringify(tc.args)})
                 </span>
                 <span className="shrink-0 text-slate-500">{tc.durationMs}ms</span>
               </div>
-              <pre className="mt-1.5 max-h-32 overflow-auto text-slate-400">
+              <pre className="mt-1.5 max-h-40 max-w-full overflow-auto whitespace-pre-wrap text-slate-400 [overflow-wrap:anywhere]">
                 {JSON.stringify(tc.result, null, 2)}
               </pre>
             </div>
@@ -117,22 +412,22 @@ function ConfirmationCard({
   disabled: boolean;
 }) {
   return (
-    <div className="mt-3 rounded-2xl border border-amber-400/30 bg-gradient-to-br from-amber-500/15 via-amber-950/25 to-black/40 p-4 text-sm shadow-lg backdrop-blur-xl">
-      <div className="flex items-center justify-between gap-2">
-        <span className="font-semibold tracking-tight text-amber-200">
+    <div className="shimmer-border animate-message-in mt-3 min-w-0 rounded-2xl bg-gradient-to-br from-amber-500/15 via-amber-950/25 to-black/40 p-4 text-sm shadow-[0_18px_50px_-20px_rgba(251,191,36,0.45)] backdrop-blur-xl">
+      <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
+        <span className="min-w-0 font-semibold tracking-tight text-amber-200">
           Order Preview · {conf.restaurant.name}
         </span>
-        <span className="rounded-full border border-white/10 bg-white/10 px-2.5 py-0.5 font-mono text-[11px] text-slate-200">
+        <span className="max-w-full truncate rounded-full border border-white/10 bg-white/10 px-2.5 py-0.5 font-mono text-[11px] text-slate-200">
           {conf.confirmation_id}
         </span>
       </div>
       <ul className="mt-2.5 space-y-1 text-slate-200">
         {conf.items.map((it) => (
-          <li key={it.dish_id} className="flex justify-between">
-            <span>
+          <li key={it.dish_id} className="flex justify-between gap-3">
+            <span className="min-w-0">
               {it.quantity}× {it.dish_name}
             </span>
-            <span className="font-medium">{formatPaise(it.line_total_paise)}</span>
+            <span className="shrink-0 font-medium">{formatPaise(it.line_total_paise)}</span>
           </li>
         ))}
       </ul>
@@ -187,7 +482,8 @@ export default function App() {
   const chatEndRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    chatEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+    const reduceMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    chatEndRef.current?.scrollIntoView({ behavior: reduceMotion ? 'auto' : 'smooth', block: 'end' });
   }, [messages]);
 
   useEffect(() => {
@@ -268,7 +564,7 @@ export default function App() {
     e.preventDefault();
     setErrorMsg(null);
     try {
-      let res: { token: string; user: UserProfile };
+      let res: AuthResponse;
       if (authTab === 'quick') {
         res = await createEvalToken({
           diet: quickDiet,
@@ -288,14 +584,33 @@ export default function App() {
           allergens: quickAllergens,
         });
       }
+      if (!res?.token) throw new Error('Authentication failed: no session token returned');
+
+      // `/api/eval/token` returns only `{ token }` (sometimes `{ token, profile }`), so hydrate the
+      // profile ourselves. A failed profile fetch must never surface as an auth error banner.
+      let profile: UserProfile | null = res.user ?? res.profile ?? null;
+      if (!profile) {
+        try {
+          profile = (await fetchProfile(res.token)).user ?? null;
+        } catch {
+          profile = null;
+        }
+      }
+
       localStorage.setItem('twiggy_token', res.token);
+      if (profile) setUser(profile);
       setToken(res.token);
-      setUser(res.user);
+
+      const name =
+        profile?.display_name?.trim() || displayName.trim() || (email ? email.split('@')[0] : '') || 'there';
+      const city = profile?.city ?? quickCity;
+      const diet = profile?.diet ?? quickDiet;
+      const allergens = profile?.allergens ?? quickAllergens;
       setMessages([
         {
           id: 'welcome',
           role: 'assistant',
-          content: `Welcome, **${res.user.display_name}**! I'm **Twiggy Genie** in **${res.user.city}** (diet: ${res.user.diet}, allergens: ${res.user.allergens.join(', ') || 'none'}). What would you like to eat today?`,
+          content: `Welcome, **${name}**! I'm **Twiggy Genie** in **${city}** (diet: ${diet}, allergens: ${allergens.join(', ') || 'none'}). What would you like to eat today?`,
         },
       ]);
     } catch (err) {
@@ -420,11 +735,10 @@ export default function App() {
     return (
       <div className="relative flex min-h-screen items-center justify-center p-4 text-slate-100">
         <MotionBackground />
-        <div className="animate-message-in relative z-10 w-full max-w-md rounded-3xl border border-white/15 bg-slate-900/60 p-7 shadow-[0_24px_80px_-15px_rgba(0,0,0,0.75)] backdrop-blur-2xl">
-          <div className="flex items-center gap-3">
-            <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-gradient-to-br from-amber-400 to-amber-600 text-slate-950 shadow-lg shadow-amber-500/25">
-              <Sparkles className="h-5 w-5" />
-            </div>
+        <div className="float-soft relative z-10 w-full max-w-md">
+        <div className="shimmer-border animate-message-in w-full rounded-3xl bg-slate-900/60 p-7 shadow-[0_24px_80px_-15px_rgba(0,0,0,0.75),0_0_60px_-30px_rgba(251,191,36,0.5)] backdrop-blur-2xl">
+          <div className="flex items-center gap-4">
+            <GenieEmblem size="sm" />
             <div>
               <h1 className="text-xl font-semibold tracking-tight text-white">Twiggy Genie</h1>
               <p className="text-xs text-slate-400">
@@ -565,16 +879,17 @@ export default function App() {
             </button>
           </form>
         </div>
+        </div>
       </div>
     );
   }
 
   return (
-    <div className="relative flex h-screen flex-col text-slate-100 lg:grid lg:grid-cols-[290px_1fr_350px]">
+    <div className="relative flex h-screen flex-col text-slate-100 lg:grid lg:grid-cols-[290px_minmax(0,1fr)_350px] lg:grid-rows-1 lg:overflow-hidden">
       <MotionBackground />
 
       {/* Left Sidebar: Profile & Orders */}
-      <aside className="relative z-10 flex flex-col border-b border-white/10 bg-slate-900/45 p-4 backdrop-blur-2xl lg:border-b-0 lg:border-r">
+      <aside className="relative z-10 flex min-h-0 min-w-0 flex-col border-b border-white/10 bg-slate-900/45 p-4 backdrop-blur-2xl lg:border-b-0 lg:border-r">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2.5">
             <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-gradient-to-br from-amber-400 to-amber-600 text-slate-950 shadow-md shadow-amber-500/20">
@@ -657,14 +972,14 @@ export default function App() {
       </aside>
 
       {/* Center: Streaming Genie Chat */}
-      <main className="relative z-10 flex min-h-0 flex-1 flex-col bg-black/15 backdrop-blur-sm">
+      <main className="relative z-10 flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-black/15 backdrop-blur-sm">
         <header className="flex flex-wrap items-center justify-between gap-2 border-b border-white/10 bg-slate-900/35 px-5 py-3 backdrop-blur-xl">
           <div className="flex items-center gap-2 text-xs text-slate-300">
             <ShieldCheck className="h-4 w-4 text-emerald-400" />
             <span>Code-enforced diet, allergen, confirmation &amp; prompt-injection guardrails</span>
           </div>
           <div className="flex items-center gap-1.5 rounded-full border border-white/10 bg-white/5 px-2.5 py-1 text-[11px] text-slate-300">
-            <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-emerald-400" />
+            <span className="h-1.5 w-1.5 rounded-full bg-emerald-400 motion-safe:animate-pulse" />
             <Cpu className="h-3 w-3 text-amber-400" />
             <span>{health?.llm ? `${health.llm.provider} · ${health.llm.model}` : 'MCP Engine Active'}</span>
           </div>
@@ -678,11 +993,11 @@ export default function App() {
 
         <div className="flex-1 space-y-4 overflow-y-auto p-5">
           {messages.length === 0 && (
-            <div className="animate-message-in mx-auto mt-12 max-w-lg text-center">
-              <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-3xl border border-amber-400/30 bg-amber-400/15 shadow-lg shadow-amber-500/10 backdrop-blur-xl">
-                <Sparkles className="h-7 w-7 text-amber-300" />
-              </div>
-              <h2 className="mt-4 text-xl font-semibold tracking-tight text-white">Ask Genie to order for you</h2>
+            <div className="animate-message-in mx-auto mt-14 max-w-lg text-center">
+              <GenieEmblem size="lg" />
+              <h2 className="mt-8 bg-gradient-to-r from-amber-100 via-white to-emerald-100 bg-clip-text text-2xl font-semibold tracking-tight text-transparent">
+                Ask Genie to order for you
+              </h2>
               <p className="mt-1.5 text-xs text-slate-400">
                 Natural language, Hinglish, or multi-turn edits. Every MCP tool call is traced live.
               </p>
@@ -701,19 +1016,30 @@ export default function App() {
             </div>
           )}
 
-          {messages.map((m) => (
+          {messages.map((m) => {
+            const lastTool = m.toolCalls?.[m.toolCalls.length - 1];
+            const thinkingLabel = lastTool ? `Running ${lastTool.name}…` : 'Genie is thinking via MCP…';
+            return (
             <div
               key={m.id}
-              className={`animate-message-in flex ${m.role === 'user' ? 'justify-end' : 'justify-start'}`}
+              className={`animate-message-in flex min-w-0 ${m.role === 'user' ? 'justify-end' : 'justify-start'}`}
             >
               <div
-                className={`max-w-[85%] rounded-2xl px-4 py-3 text-sm leading-relaxed ${
+                className={`min-w-0 max-w-[85%] rounded-2xl px-4 py-3 text-sm leading-relaxed [overflow-wrap:anywhere] ${
                   m.role === 'user'
                     ? 'bg-gradient-to-br from-amber-400 to-amber-500 font-medium text-slate-950 shadow-lg shadow-amber-500/20'
                     : 'border border-white/10 bg-slate-900/65 text-slate-100 shadow-lg backdrop-blur-xl'
                 }`}
               >
-                <div className="whitespace-pre-wrap">{m.content || (m.streaming ? 'Thinking via MCP…' : '')}</div>
+                {m.content ? (
+                  <FormattedMessage
+                    content={m.content}
+                    tone={m.role}
+                    trailing={m.streaming ? <span aria-hidden="true" className="streaming-caret" /> : undefined}
+                  />
+                ) : (
+                  m.streaming && <ThinkingIndicator label={thinkingLabel} />
+                )}
                 {m.toolCalls && m.toolCalls.length > 0 && <ToolTraceList calls={m.toolCalls} />}
                 {m.confirmation && (
                   <ConfirmationCard
@@ -724,7 +1050,8 @@ export default function App() {
                 )}
               </div>
             </div>
-          ))}
+            );
+          })}
           <div ref={chatEndRef} />
         </div>
 
@@ -764,7 +1091,7 @@ export default function App() {
       </main>
 
       {/* Right Sidebar: Live Cart & Order Tracker */}
-      <aside className="relative z-10 flex flex-col border-t border-white/10 bg-slate-900/45 p-4 backdrop-blur-2xl lg:border-l lg:border-t-0">
+      <aside className="relative z-10 flex min-h-0 min-w-0 flex-col border-t border-white/10 bg-slate-900/45 p-4 backdrop-blur-2xl lg:overflow-y-auto lg:border-l lg:border-t-0">
         <div className="flex items-center justify-between">
           <h2 className="flex items-center gap-2 text-sm font-semibold text-white">
             <ShoppingBag className="h-4 w-4 text-amber-400" />
@@ -832,14 +1159,14 @@ export default function App() {
         {/* Live Order Tracker */}
         {activeOrder && (
           <div className="animate-message-in mt-5 rounded-2xl border border-white/10 bg-black/30 p-4 text-xs backdrop-blur-xl">
-            <div className="flex items-center justify-between">
+            <div className="flex items-center justify-between gap-2">
               <span className="flex items-center gap-1.5 font-semibold text-white">
                 <Clock className="h-4 w-4 text-amber-400" />
                 Live Order Tracker
               </span>
-              <span className="font-mono text-[10px] text-slate-400">{activeOrder.id.slice(0, 10)}</span>
+              <span className="truncate font-mono text-[10px] text-slate-400">{activeOrder.id.slice(0, 10)}</span>
             </div>
-            <p className="mt-1 text-slate-400">
+            <p className="mt-1 truncate text-slate-400">
               {activeOrder.restaurant.name} · {activeOrder.total}
             </p>
 
@@ -849,27 +1176,7 @@ export default function App() {
                 Order Cancelled
               </div>
             ) : (
-              <div className="mt-3.5 space-y-2.5">
-                {ORDER_STEPS.map((st, idx) => {
-                  const curIdx = ORDER_STEPS.indexOf(activeOrder.status as (typeof ORDER_STEPS)[number]);
-                  const done = idx <= curIdx;
-                  const active = idx === curIdx && activeOrder.status !== 'DELIVERED';
-                  return (
-                    <div key={st} className="flex items-center gap-2.5">
-                      <CheckCircle2
-                        className={`h-4 w-4 transition ${
-                          active
-                            ? 'animate-pulse text-amber-400'
-                            : done
-                              ? 'text-emerald-400'
-                              : 'text-slate-700'
-                        }`}
-                      />
-                      <span className={done ? 'font-medium text-white' : 'text-slate-500'}>{st}</span>
-                    </div>
-                  );
-                })}
-              </div>
+              <OrderProgress status={activeOrder.status} etaMinutes={activeOrder.eta_minutes} />
             )}
 
             {(activeOrder.status === 'PLACED' || activeOrder.status === 'ACCEPTED') && (

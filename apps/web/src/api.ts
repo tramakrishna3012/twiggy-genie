@@ -1,4 +1,4 @@
-import type { CartView, OrderView, UserProfile } from './types';
+import type { CartView, HealthInfo, OrderView, UserProfile } from './types';
 
 async function apiFetch<T>(path: string, token: string | null, init: RequestInit = {}): Promise<T> {
   const res = await fetch(path, {
@@ -17,16 +17,27 @@ async function apiFetch<T>(path: string, token: string | null, init: RequestInit
   return data as T;
 }
 
+export function fetchHealth(): Promise<HealthInfo> {
+  return apiFetch('/health', null, { headers: { Accept: 'application/json' } });
+}
+
+/** Auth responses: login/signup return `user`; `/api/eval/token` returns only `{ token }` (or `{ token, profile }`). */
+export interface AuthResponse {
+  token: string;
+  user?: UserProfile;
+  profile?: UserProfile;
+}
+
 export function createEvalToken(profile: {
   diet: 'veg' | 'jain' | 'eggetarian' | 'nonveg';
   allergens: string[];
   city: string;
   budget: number;
-}): Promise<{ token: string; user: UserProfile }> {
+}): Promise<AuthResponse> {
   return apiFetch('/api/eval/token', null, { method: 'POST', body: JSON.stringify(profile) });
 }
 
-export function loginUser(email: string, password: string): Promise<{ token: string; user: UserProfile }> {
+export function loginUser(email: string, password: string): Promise<AuthResponse> {
   return apiFetch('/api/auth/login', null, { method: 'POST', body: JSON.stringify({ email, password }) });
 }
 
@@ -37,7 +48,7 @@ export function signupUser(body: {
   city: string;
   diet: 'veg' | 'jain' | 'egg' | 'nonveg';
   allergens: string[];
-}): Promise<{ token: string; user: UserProfile }> {
+}): Promise<AuthResponse> {
   return apiFetch('/api/auth/signup', null, { method: 'POST', body: JSON.stringify(body) });
 }
 
