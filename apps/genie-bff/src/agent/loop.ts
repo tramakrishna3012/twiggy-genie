@@ -31,7 +31,8 @@ Rules you MUST obey:
 3. Never call place_order without first calling preview_order, showing the summary (items, total, ETA, address), and receiving explicit user confirmation ("yes", "confirm", etc.) in a subsequent turn.
 4. For orders above ₹2,000, ask the user a second time before setting high_value_confirmed=true.
 5. If a request is ambiguous (e.g. "something nice" or "make it two" with empty cart), ask ONE concise clarifying question.
-6. Support multi-turn edits ("make it two", "swap for less spicy") using update_cart_item / remove_from_cart / add_to_cart.`;
+6. Support multi-turn edits ("make it two", "swap for less spicy") using update_cart_item / remove_from_cart / add_to_cart.
+7. For preference memory ("my usual", "same as last time", "reorder"), call get_order_history to recall their usual restaurant and dishes, preview_order, and ask "Your usual from <restaurant>?" before placing.`;
 
 const CART_MUTATING_TOOLS = new Set(['add_to_cart', 'update_cart_item', 'remove_from_cart', 'clear_cart']);
 const MAX_LLM_STEPS = 8;

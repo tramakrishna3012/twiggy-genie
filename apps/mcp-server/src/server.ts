@@ -290,5 +290,49 @@ export function createMcpServer(token: string, client: CommerceClient): McpServe
     },
   );
 
+  server.tool(
+    'get_order_history',
+    'Get the user past orders and inferred favorite restaurant/dish ("your usual") for preference memory.',
+    {
+      limit: z.number().int().min(1).max(20).optional().describe('Number of recent orders to fetch (default 10)'),
+    },
+    async (args) => {
+      try {
+        const res = (await client.request(token, 'GET', '/v1/orders', undefined, {
+          limit: args.limit ?? 10,
+        })) as {
+          orders: Array<{
+            id: string;
+            status: string;
+            restaurant: { id: string; name: string };
+            items: Array<{ dish_id: string; dish_name: string; quantity: number }>;
+            total: string;
+          }>;
+        };
+        const nonCancelled = (res.orders ?? []).filter((o) => o.status !== 'CANCELLED');
+        const freq = new Map<string, { count: number; order: (typeof nonCancelled)[number] }>();
+        for (const o of nonCancelled) {
+          const key = `${o.restaurant.id}:${o.items.map((i) => `${i.dish_id}x${i.quantity}`).join(',')}`;
+          const cur = freq.get(key);
+          if (cur) cur.count++;
+          else freq.set(key, { count: 1, order: o });
+        }
+        const top = [...freq.values()].sort((a, b) => b.count - a.count)[0]?.order ?? nonCancelled[0] ?? null;
+        return okResult({
+          orders: res.orders,
+          usual: top
+            ? {
+                restaurant: top.restaurant,
+                items: top.items,
+                total: top.total,
+              }
+            : null,
+        });
+      } catch (err) {
+        return errResult(err);
+      }
+    },
+  );
+
   return server;
 }

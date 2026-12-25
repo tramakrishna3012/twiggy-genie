@@ -180,6 +180,57 @@ export async function runDeterministicTurn(
     };
   }
 
+  // 3b. Preference memory ("my usual", "same as last time", "reorder")
+  if (/\b(usual|same as last|last time|reorder|order again)\b/i.test(lower)) {
+    const histTrace = await exec('get_order_history', { limit: 10 });
+    const hist = histTrace.result as {
+      usual: {
+        restaurant: { id: string; name: string };
+        items: Array<{ dish_id: string; dish_name: string; quantity: number }>;
+      } | null;
+    };
+    if (!hist?.usual || hist.usual.items.length === 0) {
+      return {
+        reply: `You don't have any past orders yet, so I don't know your usual! What cuisine or dish would you like to try today?`,
+        cartUpdated: false,
+      };
+    }
+
+    await exec('clear_cart', {});
+    for (const item of hist.usual.items) {
+      const addRes = await exec('add_to_cart', { dish_id: item.dish_id, quantity: item.quantity });
+      if (addRes.isError) {
+        const err = addRes.result as { message?: string };
+        return {
+          reply: `Your usual from **${hist.usual.restaurant.name}** couldn't be added right now (${err?.message ?? 'unavailable or restricted'}). Would you like me to find a similar safe option?`,
+          cartUpdated: false,
+        };
+      }
+    }
+    cartUpdated = true;
+    const prev = await exec('preview_order', {});
+    const conf = (
+      prev.result as {
+        confirmation: {
+          confirmation_id: string;
+          total: string;
+          total_paise: number;
+          eta_minutes: number;
+          delivery_address: { line: string };
+        };
+      }
+    ).confirmation;
+    state.pendingConfirmationId = conf.confirmation_id;
+    state.pendingHighValueReconfirm = false;
+    state.lastTotalPaise = conf.total_paise;
+    const summary = hist.usual.items.map((i) => `${i.quantity}× ${i.dish_name}`).join(', ');
+    return {
+      reply: `Your usual from **${hist.usual.restaurant.name}** (${summary})?\n\n- **Total:** ${conf.total}\n- **ETA:** ${conf.eta_minutes} minutes\n- **Delivery to:** ${conf.delivery_address.line}\n\nReply **"yes"** to confirm and place this order.`,
+      confirmation: conf,
+      cartUpdated: true,
+    };
+  }
+
   // 4. Load user profile & current cart
   const profileTrace = await exec('get_profile', {});
   const profile = (profileTrace.result as {

@@ -472,4 +472,31 @@ describe('Gemini provider (REST generateContent + functionDeclarations)', () => 
     expect(switchedMsgs.map((m) => m.role)).toEqual(['system', 'user', 'assistant', 'tool']);
     expect(events.some((e) => e.type === 'llm_switched' && e.to === 'nemotron-3.5-super-vl-free')).toBe(true);
   });
+
+  it('supports G2 preference memory ("my usual") from past orders', async () => {
+    delete process.env.OPENCODE_API_KEY;
+    delete process.env.OPENROUTER_API_KEY;
+    process.env.LLM_PROVIDER = 'deterministic';
+
+    const token = await getEvalToken({ diet: 'veg', allergens: ['peanut'], city: 'Bengaluru', budget: 500 });
+
+    // 1. Place an initial order
+    const t1 = await sendChat(
+      token,
+      'order something spicy under 300 that arrives in 30 minutes, no peanuts, I am vegetarian',
+      'conv_g2_1',
+    );
+    expect(t1.events.some((e) => e.type === 'confirmation_required')).toBe(true);
+    const t2 = await sendChat(token, 'yes', 'conv_g2_1');
+    expect(t2.events.some((e) => e.type === 'order_placed')).toBe(true);
+
+    // 2. Ask for "my usual" in a brand-new conversation
+    const t3 = await sendChat(token, 'order my usual', 'conv_g2_2');
+    expect(t3.done.tool_calls.some((t: { name: string }) => t.name === 'get_order_history')).toBe(true);
+    expect(t3.done.reply.toLowerCase()).toContain('your usual from');
+    expect(t3.events.some((e) => e.type === 'confirmation_required')).toBe(true);
+
+    const t4 = await sendChat(token, 'yes', 'conv_g2_2');
+    expect(t4.events.some((e) => e.type === 'order_placed')).toBe(true);
+  });
 });

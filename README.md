@@ -161,7 +161,7 @@ Response:
 
 **Exposed MCP Tools:**
 - Required 8: `search_restaurants`, `get_menu`, `add_to_cart`, `view_cart`, `preview_order`, `place_order`, `track_order`, `cancel_order`
-- Helpers: `update_cart_item`, `remove_from_cart`, `clear_cart`, `get_profile`
+- Helpers: `update_cart_item`, `remove_from_cart`, `clear_cart`, `get_profile`, `get_order_history`
 
 ### Step 6: Run Tests & the 40-Intent M6 Evaluation
 
