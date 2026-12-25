@@ -1,0 +1,34 @@
+{
+  "name": "@twiggy/server",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Unified single-port production server: Commerce API (/api, /v1) + MCP (/mcp) + Genie BFF (/api/chat) + web UI.",
+  "type": "module",
+  "main": "./src/app.js",
+  "exports": {
+    ".": {
+      "types": "./src/app.ts",
+      "default": "./src/app.js"
+    }
+  },
+  "scripts": {
+    "dev": "tsx watch src/index.ts",
+    "start": "tsx src/index.ts",
+    "test": "vitest run",
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "@twiggy/commerce-api": "*",
+    "@twiggy/genie-bff": "*",
+    "@twiggy/mcp-server": "*",
+    "express": "^5.3.0",
+    "tsx": "^4.23.16"
+  },
+  "devDependencies": {
+    "@modelcontextprotocol/sdk": "^1.25.0",
+    "@types/express": "^5.0.6",
+    "@types/node": "^24.19.5",
+    "typescript": "^7.1.2",
+    "vitest": "^5.1.2"
+  }
+}

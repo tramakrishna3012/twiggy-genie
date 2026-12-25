@@ -1,0 +1,54 @@
+# Twiggy Genie on one VM.
+#
+#   docker compose up -d --build                    # HTTP on :3000
+#   DOMAIN=genie.example.com docker compose --profile https up -d --build
+#                                                   # + Caddy with automatic HTTPS on :80/:443
+#
+# Settings come from ./.env (see .env.example). deploy/oci-setup.sh does all of this on a fresh OCI VM.
+name: twiggy-genie
+
+services:
+  app:
+    build: .
+    image: twiggy-genie:latest
+    restart: unless-stopped
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      NODE_ENV: production
+      HOST: 0.0.0.0
+      PORT: "3000"
+      DB_PATH: /app/data/twiggy.db
+      # Requests arrive via Caddy / the Docker bridge (private ranges), so trust those hops for client IPs.
+      TRUST_PROXY: ${TRUST_PROXY:-loopback,uniquelocal}
+      # Lets evaluators mint demo tokens via POST /api/eval/token. Set to false for a locked-down deployment.
+      EVAL_TOKENS_ENABLED: ${EVAL_TOKENS_ENABLED:-true}
+    ports:
+      # oci-setup.sh sets APP_BIND=127.0.0.1 when Caddy terminates HTTPS in front of the app.
+      - "${APP_BIND:-0.0.0.0}:3000:3000"
+    volumes:
+      - twiggy-data:/app/data
+
+  caddy:
+    image: caddy:2-alpine
+    profiles: ["https"]
+    restart: unless-stopped
+    depends_on:
+      app:
+        condition: service_healthy
+    environment:
+      DOMAIN: ${DOMAIN:-localhost}
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+
+volumes:
+  twiggy-data:
+  caddy-data:
+  caddy-config:

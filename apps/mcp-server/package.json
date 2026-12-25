@@ -4,9 +4,12 @@
   "private": true,
   "description": "Twiggy Genie MCP Server: stateless Streamable HTTP /mcp with per-user Bearer auth.",
   "type": "module",
-  "main": "./src/app.ts",
+  "main": "./src/app.js",
   "exports": {
-    ".": "./src/app.ts"
+    ".": {
+      "types": "./src/app.ts",
+      "default": "./src/app.js"
+    }
   },
   "scripts": {
     "dev": "tsx watch src/index.ts",

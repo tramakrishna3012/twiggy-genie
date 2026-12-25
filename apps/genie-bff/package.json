@@ -4,9 +4,12 @@
   "private": true,
   "description": "Genie Agent BFF: LLM/deterministic MCP tool-calling orchestrator, SSE chat stream, and API/MCP proxy.",
   "type": "module",
-  "main": "./src/app.ts",
+  "main": "./src/app.js",
   "exports": {
-    ".": "./src/app.ts"
+    ".": {
+      "types": "./src/app.ts",
+      "default": "./src/app.js"
+    }
   },
   "scripts": {
     "dev": "tsx watch src/index.ts",

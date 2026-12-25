@@ -4,9 +4,12 @@
   "private": true,
   "description": "Twiggy Commerce API: catalog, auth, cart, checkout, orders, simulator and SSE over SQLite.",
   "type": "module",
-  "main": "./src/app.ts",
+  "main": "./src/app.js",
   "exports": {
-    ".": "./src/app.ts"
+    ".": {
+      "types": "./src/app.ts",
+      "default": "./src/app.js"
+    }
   },
   "scripts": {
     "dev": "tsx watch src/index.ts",

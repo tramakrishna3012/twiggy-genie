@@ -39,6 +39,21 @@ npm run dev:web       # Genie Web App (http://localhost:5173)
 
 Configure optional LLM keys in `.env` (see [`.env.example`](./.env.example)): `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `GEMINI_API_KEY`, `OPENROUTER_API_KEY`, or `GROQ_API_KEY`. When no key is set, Genie runs in **deterministic MCP tool-calling mode** out of the box.
 
+The default LLM is OpenRouter's free **`nvidia/nemotron-3.5-lightning:free`** (`LLM_PROVIDER=openrouter`; override with `LLM_MODEL`). OpenRouter can fall back to `nvidia/nemotron-3-ultra-550b-a55b:free`. If the model is rate-limited (429), down, or returns unusable output, Genie answers that turn in deterministic MCP mode so ordering keeps working.
+
+### Production: one port (`apps/server`)
+
+```bash
+npm run build         # builds the web UI into apps/web/dist
+npm start             # UI + /api/* + /v1/* + /mcp + /health on PORT (default 3000); seeds SQLite if empty
+```
+
+| Target | How |
+|---|---|
+| Docker / any VM | `docker compose up -d --build` (SQLite persists in the `twiggy-data` volume at `/app/data`) |
+| Oracle Cloud VM + HTTPS | `DOMAIN=genie.example.com OPENROUTER_API_KEY=… bash deploy/oci-setup.sh` installs Docker, opens the firewall, and starts Caddy with automatic TLS, so MCP clients connect to `https://<domain>/mcp`. Without `DOMAIN` it uses `<public-ip>.sslip.io`. You also need OCI Security List ingress for TCP 80/443. |
+| Vercel | Import the repo; `vercel.json` builds the UI and routes `/api/*`, `/v1/*`, `/mcp`, `/health` to `api/index.ts`. Set `OPENROUTER_API_KEY` and `EVAL_TOKENS_ENABLED=true` in project env. SQLite is per-instance at `/tmp/twiggy.db` and resets on cold start (demo only). |
+
 ---
 
 ## Getting a Test Token (`POST /api/eval/token`)

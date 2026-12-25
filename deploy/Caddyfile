@@ -1,0 +1,22 @@
+# Automatic HTTPS (Let's Encrypt) in front of the unified Twiggy Genie server.
+# DOMAIN must resolve to this VM's public IP; ports 80 and 443 must be reachable for the ACME challenge.
+{$DOMAIN} {
+	# Compress static/JSON only: event streams (/api/chat, order tracking) must pass through unbuffered.
+	encode {
+		gzip
+		zstd
+		match {
+			header Content-Type text/html*
+			header Content-Type text/css*
+			header Content-Type text/javascript*
+			header Content-Type application/javascript*
+			header Content-Type application/json*
+			header Content-Type image/svg+xml*
+		}
+	}
+
+	reverse_proxy app:3000 {
+		# Flush every write immediately so SSE tokens and MCP responses stream in real time.
+		flush_interval -1
+	}
+}

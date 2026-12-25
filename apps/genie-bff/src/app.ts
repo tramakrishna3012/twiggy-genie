@@ -138,3 +138,5 @@ export function createBffApp(options: CreateBffAppOptions = {}): Express {
 
   return app;
 }
+
+export { detectLlmConfig } from './agent/llm.js';

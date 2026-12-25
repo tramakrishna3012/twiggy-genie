@@ -1,0 +1,17 @@
+.git
+.github
+.vercel
+.claude
+**/node_modules
+**/dist
+data
+*.db
+*.db-wal
+*.db-shm
+.env
+.env.*
+!.env.example
+coverage
+eval-results.json
+Dockerfile
+docker-compose.yml
