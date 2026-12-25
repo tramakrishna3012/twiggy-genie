@@ -1,15 +1,15 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
   AlertTriangle,
+  ArrowUp,
+  ArrowUpRight,
   Bike,
   Check,
   CheckCircle2,
   ChefHat,
-  ChevronDown,
   ChevronRight,
   ClipboardCheck,
   Clock,
-  Cpu,
   LogOut,
   MapPin,
   Mic,
@@ -17,14 +17,12 @@ import {
   Minus,
   PackageCheck,
   Plus,
-  Send,
   ShieldCheck,
   ShoppingBag,
-  Sparkles,
   Store,
-  Trash2,
   Terminal,
-  User,
+  Trash2,
+  X,
   XCircle,
   type LucideIcon,
 } from 'lucide-react';
@@ -34,6 +32,7 @@ import {
   clearCartApi,
   createEvalToken,
   fetchCart,
+  fetchHealth,
   fetchOrders,
   fetchProfile,
   loginUser,
@@ -41,7 +40,16 @@ import {
   streamChat,
   updateCartQty,
 } from './api';
-import type { CartView, ChatMessage, ConfirmationView, OrderView, ToolTraceEntry, UserProfile } from './types';
+import type {
+  CartItem,
+  CartView,
+  ChatMessage,
+  ConfirmationView,
+  HealthInfo,
+  OrderView,
+  ToolTraceEntry,
+  UserProfile,
+} from './types';
 
 const CITIES = ['Bengaluru', 'Mumbai', 'Delhi', 'Hyderabad', 'Chennai', 'Pune'] as const;
 const ALLERGENS = ['peanut', 'dairy', 'gluten', 'shellfish', 'soy', 'egg', 'tree_nut'] as const;
@@ -63,61 +71,121 @@ const QUICK_PROMPTS = [
   'swap for something less spicy',
 ];
 
-interface HealthInfo {
-  genie_mode: string;
-  llm?: { provider: string; model: string } | null;
-  restaurants?: number;
-  dishes?: number;
-}
+const DIET_LABEL: Record<UserProfile['diet'], string> = {
+  veg: 'Vegetarian',
+  jain: 'Jain',
+  egg: 'Eggetarian',
+  nonveg: 'Non-veg',
+};
+
+type VegType = CartItem['veg_type'];
 
 function formatPaise(paise: number): string {
   return `₹${(paise / 100).toFixed(0)}`;
 }
 
-function MotionBackground() {
+function dietToVegType(diet: UserProfile['diet']): VegType {
+  if (diet === 'nonveg') return 'nonveg';
+  if (diet === 'egg') return 'egg';
+  return 'veg';
+}
+
+function initialsOf(name: string): string {
+  const initials = name
+    .trim()
+    .split(/\s+/)
+    .slice(0, 2)
+    .map((w) => w.charAt(0).toUpperCase())
+    .join('');
+  return initials || 'T';
+}
+
+function orderStatusLabel(status: OrderView['status']): string {
+  return status === 'CANCELLED' ? 'Cancelled' : STEP_META[status].label;
+}
+
+function orderStatusTone(status: OrderView['status']): string {
+  if (status === 'DELIVERED') return 'bg-herb-tint text-herb';
+  if (status === 'CANCELLED') return 'bg-allergen-tint text-allergen';
+  return 'bg-saffron-tint text-saffron-deep';
+}
+
+// ---------------------------------------------------------------------------
+// Brand & ambient
+// ---------------------------------------------------------------------------
+
+/** Warm daylight canvas with two slow apricot / sage washes. Purely decorative. */
+function AmbientCanvas() {
   return (
-    <div aria-hidden="true" className="pointer-events-none fixed inset-0 z-0 overflow-hidden bg-[#04050b]">
-      <div className="aurora-sheen" />
-      <div className="aurora-orb aurora-gold -left-40 -top-40 h-[620px] w-[620px]" />
-      <div className="aurora-orb aurora-emerald -bottom-48 -right-32 h-[700px] w-[700px]" />
-      <div className="aurora-orb aurora-violet left-[30%] top-[22%] h-[560px] w-[560px]" />
-      <div className="aurora-orb aurora-rose right-[18%] -top-24 h-[380px] w-[380px]" />
-      <div className="bg-mesh-grid absolute inset-0 opacity-50" />
-      <div className="aurora-vignette absolute inset-0" />
+    <div aria-hidden="true" className="ambient">
+      <div className="ambient-wash ambient-wash--apricot" />
+      <div className="ambient-wash ambient-wash--sage" />
+      <div className="ambient-wash ambient-wash--peach" />
     </div>
   );
 }
 
-/** Genie emblem with a rotating conic highlight ring and a breathing radial halo behind it. */
-function GenieEmblem({ size = 'lg' }: { size?: 'sm' | 'lg' }) {
-  const box = size === 'lg' ? 'h-16 w-16 rounded-[22px]' : 'h-11 w-11 rounded-2xl';
-  const icon = size === 'lg' ? 'h-8 w-8' : 'h-5 w-5';
-  const ringInset = size === 'lg' ? '-inset-3' : '-inset-2';
-  const haloInset = size === 'lg' ? '-inset-8' : '-inset-5';
+/** Twiggy mark: a serving cloche whose handle is a fresh sprout. */
+function BrandMark({ size = 32, className = '' }: { size?: number; className?: string }) {
+  const glyph = Math.round(size * 0.64);
   return (
-    <div className={`relative shrink-0 ${size === 'lg' ? 'mx-auto h-16 w-16' : 'h-11 w-11'}`}>
-      <div aria-hidden="true" className={`genie-halo absolute ${haloInset}`} />
-      <div aria-hidden="true" className={`genie-ring-glow absolute ${ringInset} opacity-70`} />
-      <div aria-hidden="true" className={`genie-ring absolute ${ringInset}`} />
-      <div
-        className={`relative flex ${box} items-center justify-center bg-gradient-to-br from-amber-300 via-amber-400 to-amber-600 text-slate-950 shadow-[0_10px_40px_-8px_rgba(251,191,36,0.6)] ring-1 ring-white/30`}
+    <span
+      aria-hidden="true"
+      className={`brand-tile inline-flex shrink-0 items-center justify-center text-white ${className}`}
+      style={{ width: size, height: size, borderRadius: Math.round(size * 0.3) }}
+    >
+      <svg
+        viewBox="0 0 24 24"
+        width={glyph}
+        height={glyph}
+        fill="none"
+        stroke="currentColor"
+        strokeWidth={1.8}
+        strokeLinecap="round"
+        strokeLinejoin="round"
       >
-        <Sparkles className={icon} />
-      </div>
-    </div>
+        <path d="M5 17.5a7 7 0 0 1 14 0" />
+        <path d="M3.5 17.5h17" />
+        <path d="M12 10.25c-.1-2.3 1.2-3.9 3.6-4.25.15 2.3-1.15 3.9-3.6 4.25Z" fill="currentColor" stroke="none" />
+      </svg>
+    </span>
   );
 }
 
-/** Animated streaming waveform shown while Genie is thinking or running MCP tools. */
+function Wordmark() {
+  return (
+    <span className="font-display tracking-[-0.015em]">
+      <span className="font-semibold text-ink">Twiggy</span> <span className="font-medium text-ink-3">Genie</span>
+    </span>
+  );
+}
+
+/** Indian food-type mark: green dot for veg, amber dot for egg, brown triangle for non-veg. */
+function VegMark({ type, className = '' }: { type: VegType; className?: string }) {
+  const color = type === 'veg' ? '#15803D' : type === 'egg' ? '#CA8A04' : '#8B3A1A';
+  const label = type === 'veg' ? 'Vegetarian' : type === 'egg' ? 'Contains egg' : 'Non-vegetarian';
+  return (
+    <svg viewBox="0 0 12 12" className={`h-3 w-3 shrink-0 ${className}`} role="img" aria-label={label}>
+      <rect x="0.75" y="0.75" width="10.5" height="10.5" rx="2" fill="#fff" stroke={color} strokeWidth="1.25" />
+      {type === 'nonveg' ? (
+        <path d="M6 3.3 8.6 8.1H3.4Z" fill={color} />
+      ) : (
+        <circle cx="6" cy="6" r="2.5" fill={color} />
+      )}
+    </svg>
+  );
+}
+
+/** Quiet typing indicator shown while Genie is thinking or running MCP tools. */
 function ThinkingIndicator({ label }: { label: string }) {
   return (
     <div className="flex items-center gap-2.5 py-0.5" role="status" aria-live="polite">
-      <div aria-hidden="true" className="genie-wave flex h-4 items-end gap-[3px]">
-        {[0, 1, 2, 3, 4].map((i) => (
-          <span key={i} style={{ animationDelay: `${i * 0.13}s` }} />
-        ))}
-      </div>
-      <span className="genie-shimmer-text text-xs font-medium tracking-wide">{label}</span>
+      <span aria-hidden="true" className="typing-dots">
+        <span />
+        <span />
+        <span />
+      </span>
+      <span className="text-[13px] text-ink-3">{label}</span>
     </div>
   );
 }
@@ -173,14 +241,14 @@ function FormattedMessage({
   tone: 'assistant' | 'user';
   trailing?: React.ReactNode;
 }) {
-  const strongCls = tone === 'assistant' ? 'font-semibold text-white' : 'font-semibold text-slate-950';
-  const emCls = tone === 'assistant' ? 'italic text-slate-200' : 'italic';
+  const strongCls = tone === 'assistant' ? 'font-semibold text-ink' : 'font-semibold text-white';
+  const emCls = tone === 'assistant' ? 'italic text-ink-2' : 'italic';
   const codeCls =
     tone === 'assistant'
-      ? 'rounded-md border border-white/10 bg-white/10 px-1.5 py-[1px] font-mono text-[0.85em] text-amber-200'
-      : 'rounded-md bg-black/10 px-1.5 py-[1px] font-mono text-[0.85em] text-slate-900';
-  const bulletCls = tone === 'assistant' ? 'bg-amber-400/80' : 'bg-slate-900/70';
-  const numCls = tone === 'assistant' ? 'text-amber-300' : 'text-slate-900';
+      ? 'rounded-md border border-line bg-well/70 px-1.5 py-[1px] font-mono text-[0.85em] text-saffron-deep'
+      : 'rounded-md bg-white/20 px-1.5 py-[1px] font-mono text-[0.85em] text-white';
+  const bulletCls = tone === 'assistant' ? 'bg-saffron/70' : 'bg-white/80';
+  const numCls = tone === 'assistant' ? 'text-saffron-deep' : 'text-white/90';
 
   const inline = (text: string, key: string): React.ReactNode[] => {
     const out: React.ReactNode[] = [];
@@ -279,7 +347,7 @@ function FormattedMessage({
   );
 }
 
-/** Horizontal animated progress bar with pulsing step nodes. */
+/** Horizontal order stepper: Placed → Accepted → Preparing → On the way → Delivered. */
 function OrderProgress({ status, etaMinutes }: { status: OrderStep; etaMinutes: number }) {
   const curIdx = ORDER_STEPS.indexOf(status);
   const delivered = status === 'DELIVERED';
@@ -298,7 +366,7 @@ function OrderProgress({ status, etaMinutes }: { status: OrderStep; etaMinutes: 
         className="relative"
       >
         {/* Track spans node centres: columns are 20% wide, so centres sit at 10% … 90%. */}
-        <div className="absolute left-[10%] right-[10%] top-[13px] h-[3px] overflow-hidden rounded-full bg-white/10">
+        <div className="absolute left-[10%] right-[10%] top-[13px] h-[2px] overflow-hidden rounded-full bg-black/[0.07]">
           <div
             className="tracker-fill h-full rounded-full"
             data-complete={delivered ? 'true' : 'false'}
@@ -313,19 +381,19 @@ function OrderProgress({ status, etaMinutes }: { status: OrderStep; etaMinutes: 
             return (
               <li key={st} className="flex min-w-0 flex-col items-center gap-1.5">
                 <span
-                  className={`relative flex h-[28px] w-[28px] items-center justify-center rounded-full border transition-colors duration-500 ${
+                  className={`relative flex h-7 w-7 items-center justify-center rounded-full border transition-colors duration-500 ${
                     active
-                      ? 'tracker-node-active border-amber-300/80 bg-gradient-to-br from-amber-300 to-amber-500 text-slate-950'
+                      ? 'tracker-node-active border-saffron bg-white text-saffron'
                       : done
-                        ? 'tracker-node-done border-emerald-300/50 bg-gradient-to-br from-emerald-400 to-emerald-600 text-slate-950 shadow-[0_0_12px_rgba(52,211,153,0.45)]'
-                        : 'border-white/15 bg-slate-900/80 text-slate-500'
+                        ? 'tracker-node-done border-herb bg-herb text-white'
+                        : 'border-line-strong bg-white text-ink-4'
                   }`}
                 >
-                  {done ? <Check className="h-3.5 w-3.5" strokeWidth={3} /> : <Icon className="h-3.5 w-3.5" />}
+                  {done ? <Check className="h-3.5 w-3.5" strokeWidth={2.75} /> : <Icon className="h-3.5 w-3.5" />}
                 </span>
                 <span
-                  className={`w-full truncate text-center text-[10px] leading-tight ${
-                    active ? 'font-semibold text-amber-200' : done ? 'font-medium text-slate-200' : 'text-slate-500'
+                  className={`w-full truncate text-center text-[10.5px] leading-tight ${
+                    active ? 'font-semibold text-ink' : done ? 'font-medium text-ink-2' : 'text-ink-4'
                   }`}
                 >
                   {STEP_META[st].label}
@@ -337,22 +405,19 @@ function OrderProgress({ status, etaMinutes }: { status: OrderStep; etaMinutes: 
       </div>
 
       <div
-        className={`mt-3.5 flex items-center gap-2 rounded-xl border px-3 py-2 ${
-          delivered ? 'border-emerald-400/25 bg-emerald-500/10 text-emerald-200' : 'border-white/10 bg-white/5 text-slate-200'
+        className={`mt-4 flex items-center gap-2.5 rounded-xl px-3 py-2.5 text-[12.5px] ${
+          delivered ? 'bg-herb-tint text-herb' : 'bg-well/70 text-ink-2'
         }`}
         aria-live="polite"
       >
         {delivered ? (
-          <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-400" />
+          <CheckCircle2 className="h-4 w-4 shrink-0" />
         ) : (
-          <span aria-hidden="true" className="relative flex h-2 w-2 shrink-0">
-            <span className="absolute inline-flex h-full w-full rounded-full bg-amber-400 opacity-75 motion-safe:animate-ping" />
-            <span className="relative inline-flex h-2 w-2 rounded-full bg-amber-400" />
-          </span>
+          <span aria-hidden="true" className="live-dot live-dot--saffron" />
         )}
         <span className="min-w-0 flex-1 truncate">{meta.caption}</span>
         {!delivered && etaMinutes > 0 && (
-          <span className="shrink-0 rounded-full bg-black/30 px-2 py-0.5 font-mono text-[10px] text-amber-300">
+          <span className="shrink-0 rounded-full bg-white px-2 py-0.5 text-[11px] font-semibold tabular-nums text-ink shadow-[0_1px_2px_rgba(0,0,0,0.06)]">
             ETA {etaMinutes}m
           </span>
         )}
@@ -366,32 +431,42 @@ function ToolTraceList({ calls }: { calls: ToolTraceEntry[] }) {
   if (!calls.length) return null;
 
   return (
-    <div className="mt-2.5 w-full min-w-0 max-w-full overflow-hidden rounded-xl border border-white/10 bg-black/35 text-xs backdrop-blur-md">
+    <div className="code-surface mt-3 w-full min-w-0 max-w-full overflow-hidden rounded-xl border border-line text-xs">
       <button
         type="button"
         aria-expanded={open}
         onClick={() => setOpen((v) => !v)}
-        className="flex w-full items-center justify-between px-3 py-2 text-slate-300 transition hover:bg-white/5 hover:text-white"
+        className="flex w-full items-center justify-between gap-2 px-3 py-2 text-ink-2 transition hover:bg-black/[0.025] hover:text-ink"
       >
-        <span className="flex items-center gap-1.5 font-medium">
-          <Terminal className="h-3.5 w-3.5 text-amber-400" />
-          MCP Tool Trace ({calls.length})
+        <span className="flex items-center gap-2 font-medium">
+          <Terminal className="h-3.5 w-3.5 text-ink-3" />
+          MCP Tool Trace
+          <span className="rounded-full bg-black/[0.05] px-1.5 py-px text-[10.5px] font-semibold tabular-nums text-ink-2">
+            {calls.length}
+          </span>
         </span>
-        {open ? <ChevronDown className="h-3.5 w-3.5" /> : <ChevronRight className="h-3.5 w-3.5" />}
+        <ChevronRight
+          className={`h-3.5 w-3.5 text-ink-3 transition-transform duration-200 ${open ? 'rotate-90' : ''}`}
+        />
       </button>
       {open && (
-        <div className="space-y-2 border-t border-white/10 p-2.5">
+        <div className="animate-rise space-y-2 border-t border-line p-2.5">
           {calls.map((tc) => (
-            <div key={tc.id} className="min-w-0 rounded-lg border border-white/5 bg-black/50 p-2.5 font-mono text-[11px]">
+            <div key={tc.id} className="min-w-0 rounded-lg border border-line bg-white p-2.5 font-mono text-[11px]">
               <div className="flex min-w-0 items-start justify-between gap-2">
-                <span
-                  className={`min-w-0 [overflow-wrap:anywhere] ${tc.isError ? 'text-rose-400' : 'text-emerald-400'}`}
-                >
-                  {tc.name}({JSON.stringify(tc.args)})
+                <span className="flex min-w-0 items-start gap-1.5 [overflow-wrap:anywhere]">
+                  <span
+                    aria-hidden="true"
+                    className={`mt-[5px] h-1.5 w-1.5 shrink-0 rounded-full ${tc.isError ? 'bg-allergen' : 'bg-herb'}`}
+                  />
+                  <span className="min-w-0">
+                    <span className={`font-semibold ${tc.isError ? 'text-allergen' : 'text-herb'}`}>{tc.name}</span>
+                    <span className="text-ink-3">({JSON.stringify(tc.args)})</span>
+                  </span>
                 </span>
-                <span className="shrink-0 text-slate-500">{tc.durationMs}ms</span>
+                <span className="shrink-0 tabular-nums text-ink-4">{tc.durationMs}ms</span>
               </div>
-              <pre className="mt-1.5 max-h-40 max-w-full overflow-auto whitespace-pre-wrap text-slate-400 [overflow-wrap:anywhere]">
+              <pre className="mt-1.5 max-h-40 max-w-full overflow-auto whitespace-pre-wrap text-ink-2 [overflow-wrap:anywhere]">
                 {JSON.stringify(tc.result, null, 2)}
               </pre>
             </div>
@@ -412,42 +487,58 @@ function ConfirmationCard({
   disabled: boolean;
 }) {
   return (
-    <div className="shimmer-border animate-message-in mt-3 min-w-0 rounded-2xl bg-gradient-to-br from-amber-500/15 via-amber-950/25 to-black/40 p-4 text-sm shadow-[0_18px_50px_-20px_rgba(251,191,36,0.45)] backdrop-blur-xl">
-      <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
-        <span className="min-w-0 font-semibold tracking-tight text-amber-200">
-          Order Preview · {conf.restaurant.name}
-        </span>
-        <span className="max-w-full truncate rounded-full border border-white/10 bg-white/10 px-2.5 py-0.5 font-mono text-[11px] text-slate-200">
+    <div className="animate-rise mt-3 min-w-0 overflow-hidden rounded-xl border border-line bg-[#fffdfa] text-sm shadow-[0_1px_2px_rgba(0,0,0,0.04)]">
+      <div className="flex min-w-0 items-start justify-between gap-3 px-4 pt-3.5">
+        <div className="min-w-0">
+          <p className="text-[10.5px] font-semibold uppercase tracking-[0.08em] text-ink-3">Order Preview</p>
+          <p className="mt-0.5 truncate font-semibold tracking-tight text-ink">{conf.restaurant.name}</p>
+        </div>
+        <span className="max-w-[45%] shrink-0 truncate rounded-md bg-well px-2 py-0.5 font-mono text-[10.5px] text-ink-2">
           {conf.confirmation_id}
         </span>
       </div>
-      <ul className="mt-2.5 space-y-1 text-slate-200">
+
+      <ul className="mt-3 space-y-1.5 px-4 text-[13px]">
         {conf.items.map((it) => (
-          <li key={it.dish_id} className="flex justify-between gap-3">
-            <span className="min-w-0">
-              {it.quantity}× {it.dish_name}
+          <li key={it.dish_id} className="flex items-baseline justify-between gap-3">
+            <span className="min-w-0 text-ink">
+              <span className="mr-1.5 tabular-nums text-ink-3">{it.quantity}×</span>
+              {it.dish_name}
             </span>
-            <span className="shrink-0 font-medium">{formatPaise(it.line_total_paise)}</span>
+            <span className="shrink-0 tabular-nums text-ink-2">{formatPaise(it.line_total_paise)}</span>
           </li>
         ))}
       </ul>
-      <div className="mt-3 flex items-center justify-between border-t border-white/10 pt-2.5 font-semibold text-white">
-        <span>Total ({conf.eta_minutes} min ETA)</span>
-        <span className="text-base text-amber-300">{conf.total}</span>
+
+      <div className="perforation mx-4 mt-3" />
+
+      <div className="flex items-baseline justify-between gap-3 px-4 pt-3">
+        <span className="text-[13px] font-medium text-ink">
+          Total{' '}
+          <span className="font-normal text-ink-3">
+            · <span className="tabular-nums">{conf.eta_minutes}</span> min ETA
+          </span>
+        </span>
+        <span className="text-base font-semibold tabular-nums text-ink">{conf.total}</span>
       </div>
-      <p className="mt-1 text-xs text-slate-400">Deliver to: {conf.delivery_address.line}</p>
+      <p className="mt-1.5 flex items-center gap-1.5 px-4 text-xs text-ink-3">
+        <MapPin className="h-3.5 w-3.5 shrink-0" />
+        <span className="min-w-0 truncate">Deliver to: {conf.delivery_address.line}</span>
+      </p>
+
       {conf.requires_reconfirm && (
-        <div className="mt-2.5 flex items-center gap-1.5 rounded-xl border border-amber-400/25 bg-amber-500/15 px-3 py-2 text-xs text-amber-100">
-          <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-amber-300" />
+        <div className="mx-4 mt-3 flex items-start gap-2 rounded-lg bg-saffron-tint px-3 py-2 text-xs text-[#9a3412]">
+          <AlertTriangle className="mt-px h-3.5 w-3.5 shrink-0 text-saffron" />
           High-value order (&gt;₹2,000): requires double confirmation.
         </div>
       )}
-      <div className="mt-3 flex gap-2">
+
+      <div className="p-4 pt-3.5">
         <button
           type="button"
           disabled={disabled}
           onClick={onConfirm}
-          className="rounded-xl bg-gradient-to-r from-amber-400 to-amber-500 px-4 py-2 text-xs font-semibold text-slate-950 shadow-md shadow-amber-500/20 transition hover:brightness-110 active:scale-[0.98] disabled:opacity-50"
+          className="btn-primary w-full rounded-xl px-4 py-2.5 text-[13px] font-semibold"
         >
           Yes, Confirm Order
         </button>
@@ -487,9 +578,8 @@ export default function App() {
   }, [messages]);
 
   useEffect(() => {
-    fetch('/health')
-      .then((r) => (r.ok ? r.json() : null))
-      .then((d) => d && setHealth(d as HealthInfo))
+    fetchHealth()
+      .then((d) => d && setHealth(d))
       .catch(() => {});
   }, []);
 
@@ -710,6 +800,23 @@ export default function App() {
     }
   };
 
+  const handleClearCart = () => {
+    if (!token) return;
+    clearCartApi(token)
+      .then((c) => setCart(c.cart))
+      .catch((err) => setErrorMsg(err instanceof Error ? err.message : 'Failed to clear cart'));
+  };
+
+  const handleCancelOrder = (orderId: string) => {
+    if (!token) return;
+    cancelOrderApi(token, orderId)
+      .then((r) => {
+        setActiveOrder(r.order);
+        setOrders((prev) => prev.map((o) => (o.id === r.order.id ? r.order : o)));
+      })
+      .catch((err) => setErrorMsg(err instanceof Error ? err.message : 'Failed to cancel order'));
+  };
+
   const handleVoiceInput = () => {
     const SpeechRec =
       (window as unknown as { SpeechRecognition?: new () => { lang: string; onresult: (e: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void; onend: () => void; start: () => void }; webkitSpeechRecognition?: new () => { lang: string; onresult: (e: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void; onend: () => void; start: () => void } })
@@ -731,328 +838,438 @@ export default function App() {
     rec.start();
   };
 
+  // -------------------------------------------------------------------------
+  // Sign-in
+  // -------------------------------------------------------------------------
+
   if (!token) {
     return (
-      <div className="relative flex min-h-screen items-center justify-center p-4 text-slate-100">
-        <MotionBackground />
-        <div className="float-soft relative z-10 w-full max-w-md">
-        <div className="shimmer-border animate-message-in w-full rounded-3xl bg-slate-900/60 p-7 shadow-[0_24px_80px_-15px_rgba(0,0,0,0.75),0_0_60px_-30px_rgba(251,191,36,0.5)] backdrop-blur-2xl">
-          <div className="flex items-center gap-4">
-            <GenieEmblem size="sm" />
-            <div>
-              <h1 className="text-xl font-semibold tracking-tight text-white">Twiggy Genie</h1>
-              <p className="text-xs text-slate-400">
-                AI Food Ordering over MCP {health?.restaurants ? `· ${health.restaurants} restaurants` : ''}
+      <div className="relative flex min-h-screen items-center justify-center px-4 py-10 text-ink">
+        <AmbientCanvas />
+        <div className="relative z-10 w-full max-w-[420px]">
+          <div className="rise-stagger surface-frost rounded-[24px] p-7 shadow-lift sm:p-8">
+            <div className="flex items-center gap-3">
+              <BrandMark size={36} />
+              <div className="min-w-0">
+                <h1 className="text-[17px] leading-tight">
+                  <Wordmark />
+                </h1>
+                <p className="mt-0.5 text-xs text-ink-3">
+                  AI Food Ordering over MCP
+                  {health?.restaurants ? (
+                    <>
+                      {' · '}
+                      <span className="tabular-nums">{health.restaurants}</span> restaurants
+                    </>
+                  ) : null}
+                </p>
+              </div>
+            </div>
+
+            <div className="mt-7">
+              <h2 className="font-serif text-[28px] leading-[1.15] tracking-[-0.01em] text-ink">
+                Good food,
+                <br />
+                ordered for you.
+              </h2>
+              <p className="mt-2 text-[13.5px] leading-relaxed text-ink-2">
+                Tell Genie what you're craving. It respects your diet, allergens and budget — and always asks before
+                placing an order.
               </p>
             </div>
-          </div>
 
-          <div className="mt-6 grid grid-cols-3 gap-1 rounded-xl border border-white/10 bg-black/30 p-1 text-xs font-medium">
-            {(['quick', 'login', 'signup'] as const).map((t) => (
-              <button
-                key={t}
-                type="button"
-                onClick={() => setAuthTab(t)}
-                className={`rounded-lg py-2 capitalize transition ${
-                  authTab === t
-                    ? 'bg-amber-400 text-slate-950 shadow-sm'
-                    : 'text-slate-400 hover:text-white'
-                }`}
-              >
-                {t === 'quick' ? 'Quick Profile' : t}
-              </button>
-            ))}
-          </div>
-
-          {errorMsg && (
-            <div className="mt-3 rounded-xl border border-rose-500/35 bg-rose-950/40 p-3 text-xs text-rose-200 backdrop-blur-md">
-              {errorMsg}
-            </div>
-          )}
-
-          <form onSubmit={handleAuth} className="mt-4 space-y-3.5 text-sm">
-            {authTab !== 'quick' && (
-              <>
-                {authTab === 'signup' && (
-                  <input
-                    className="w-full rounded-xl border border-white/10 bg-black/35 px-3.5 py-2.5 text-white outline-none transition focus:border-amber-400/60"
-                    placeholder="Display Name"
-                    value={displayName}
-                    onChange={(e) => setDisplayName(e.target.value)}
-                  />
-                )}
-                <input
-                  type="email"
-                  required
-                  className="w-full rounded-xl border border-white/10 bg-black/35 px-3.5 py-2.5 text-white outline-none transition focus:border-amber-400/60"
-                  placeholder="Email"
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                />
-                <input
-                  type="password"
-                  required
-                  className="w-full rounded-xl border border-white/10 bg-black/35 px-3.5 py-2.5 text-white outline-none transition focus:border-amber-400/60"
-                  placeholder="Password"
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                />
-              </>
-            )}
-
-            {authTab !== 'login' && (
-              <>
-                <div className="grid grid-cols-2 gap-2.5">
-                  <div>
-                    <label className="text-xs font-medium text-slate-400">City</label>
-                    <select
-                      className="mt-1 w-full rounded-xl border border-white/10 bg-black/40 px-3 py-2 text-white outline-none transition focus:border-amber-400/60"
-                      value={quickCity}
-                      onChange={(e) => setQuickCity(e.target.value)}
-                    >
-                      {CITIES.map((c) => (
-                        <option key={c} value={c} className="bg-slate-900">
-                          {c}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                  <div>
-                    <label className="text-xs font-medium text-slate-400">Diet</label>
-                    <select
-                      className="mt-1 w-full rounded-xl border border-white/10 bg-black/40 px-3 py-2 text-white outline-none transition focus:border-amber-400/60"
-                      value={quickDiet}
-                      onChange={(e) => setQuickDiet(e.target.value as typeof quickDiet)}
-                    >
-                      <option value="veg" className="bg-slate-900">Veg</option>
-                      <option value="jain" className="bg-slate-900">Jain</option>
-                      <option value="eggetarian" className="bg-slate-900">Eggetarian</option>
-                      <option value="nonveg" className="bg-slate-900">Non-Veg</option>
-                    </select>
-                  </div>
-                </div>
-
-                <div>
-                  <label className="text-xs font-medium text-slate-400">Allergens</label>
-                  <div className="mt-1.5 flex flex-wrap gap-1.5">
-                    {ALLERGENS.map((a) => {
-                      const active = quickAllergens.includes(a);
-                      return (
-                        <button
-                          key={a}
-                          type="button"
-                          onClick={() =>
-                            setQuickAllergens((prev) => (active ? prev.filter((x) => x !== a) : [...prev, a]))
-                          }
-                          className={`rounded-full border px-3 py-1 text-xs transition active:scale-95 ${
-                            active
-                              ? 'border-amber-400/60 bg-amber-400/20 text-amber-200'
-                              : 'border-white/10 bg-white/5 text-slate-400 hover:text-white'
-                          }`}
-                        >
-                          {a}
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-
-                {authTab === 'quick' && (
-                  <div>
-                    <label className="text-xs font-medium text-slate-400">Default Budget (₹)</label>
-                    <input
-                      type="number"
-                      className="mt-1 w-full rounded-xl border border-white/10 bg-black/40 px-3.5 py-2 text-white outline-none transition focus:border-amber-400/60"
-                      value={quickBudget}
-                      onChange={(e) => setQuickBudget(Number(e.target.value))}
-                    />
-                  </div>
-                )}
-              </>
-            )}
-
-            <button
-              type="submit"
-              className="w-full rounded-2xl bg-gradient-to-r from-amber-400 to-amber-500 py-3 font-semibold text-slate-950 shadow-lg shadow-amber-500/25 transition hover:brightness-110 active:scale-[0.99]"
+            <div
+              role="group"
+              aria-label="Sign-in method"
+              className="mt-6 grid grid-cols-3 gap-1 rounded-xl bg-well p-1 text-[12.5px] font-medium"
             >
-              {authTab === 'quick' ? 'Start Ordering with Genie' : authTab === 'login' ? 'Log In' : 'Create Account'}
-            </button>
-          </form>
-        </div>
+              {(['quick', 'login', 'signup'] as const).map((t) => (
+                <button
+                  key={t}
+                  type="button"
+                  aria-pressed={authTab === t}
+                  onClick={() => setAuthTab(t)}
+                  className={`rounded-[9px] py-1.5 capitalize transition-all duration-200 ${
+                    authTab === t
+                      ? 'bg-white text-ink shadow-[0_1px_2px_rgba(0,0,0,0.06),0_1px_1px_rgba(0,0,0,0.04)]'
+                      : 'text-ink-3 hover:text-ink'
+                  }`}
+                >
+                  {t === 'quick' ? 'Quick Profile' : t}
+                </button>
+              ))}
+            </div>
+
+            {errorMsg && (
+              <div
+                role="alert"
+                className="mt-4 flex items-start gap-2 rounded-xl border border-allergen/15 bg-allergen-tint px-3 py-2.5 text-xs text-allergen"
+              >
+                <AlertTriangle className="mt-px h-3.5 w-3.5 shrink-0" />
+                <span className="min-w-0 [overflow-wrap:anywhere]">{errorMsg}</span>
+              </div>
+            )}
+
+            <form onSubmit={handleAuth} className="mt-5 space-y-4 text-sm">
+              {authTab !== 'quick' && (
+                <div className="space-y-2.5">
+                  {authTab === 'signup' && (
+                    <input
+                      aria-label="Display name"
+                      autoComplete="name"
+                      className="field"
+                      placeholder="Display Name"
+                      value={displayName}
+                      onChange={(e) => setDisplayName(e.target.value)}
+                    />
+                  )}
+                  <input
+                    type="email"
+                    required
+                    aria-label="Email"
+                    autoComplete="email"
+                    className="field"
+                    placeholder="Email"
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                  />
+                  <input
+                    type="password"
+                    required
+                    aria-label="Password"
+                    autoComplete={authTab === 'signup' ? 'new-password' : 'current-password'}
+                    className="field"
+                    placeholder="Password"
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                  />
+                </div>
+              )}
+
+              {authTab !== 'login' && (
+                <>
+                  <div className="grid grid-cols-2 gap-2.5">
+                    <div>
+                      <label htmlFor="auth-city" className="field-label">
+                        City
+                      </label>
+                      <select
+                        id="auth-city"
+                        className="field mt-1.5"
+                        value={quickCity}
+                        onChange={(e) => setQuickCity(e.target.value)}
+                      >
+                        {CITIES.map((c) => (
+                          <option key={c} value={c}>
+                            {c}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <div>
+                      <label htmlFor="auth-diet" className="field-label">
+                        Diet
+                      </label>
+                      <select
+                        id="auth-diet"
+                        className="field mt-1.5"
+                        value={quickDiet}
+                        onChange={(e) => setQuickDiet(e.target.value as typeof quickDiet)}
+                      >
+                        <option value="veg">Veg</option>
+                        <option value="jain">Jain</option>
+                        <option value="eggetarian">Eggetarian</option>
+                        <option value="nonveg">Non-Veg</option>
+                      </select>
+                    </div>
+                  </div>
+
+                  <div role="group" aria-labelledby="auth-allergens">
+                    <span id="auth-allergens" className="field-label">
+                      Allergens to avoid
+                    </span>
+                    <div className="mt-2 flex flex-wrap gap-1.5">
+                      {ALLERGENS.map((a) => {
+                        const active = quickAllergens.includes(a);
+                        return (
+                          <button
+                            key={a}
+                            type="button"
+                            aria-pressed={active}
+                            onClick={() =>
+                              setQuickAllergens((prev) => (active ? prev.filter((x) => x !== a) : [...prev, a]))
+                            }
+                            className={`inline-flex items-center gap-1 rounded-full border px-3 py-1 text-xs font-medium transition duration-150 active:scale-95 ${
+                              active
+                                ? 'border-allergen/25 bg-allergen-tint text-allergen'
+                                : 'border-line-strong bg-white text-ink-2 hover:border-black/20 hover:text-ink'
+                            }`}
+                          >
+                            {active && <X className="h-3 w-3" strokeWidth={2.5} aria-hidden="true" />}
+                            {a.replace('_', ' ')}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  {authTab === 'quick' && (
+                    <div>
+                      <label htmlFor="auth-budget" className="field-label">
+                        Default Budget (₹)
+                      </label>
+                      <div className="relative mt-1.5">
+                        <span
+                          aria-hidden="true"
+                          className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-ink-3"
+                        >
+                          ₹
+                        </span>
+                        <input
+                          id="auth-budget"
+                          type="number"
+                          inputMode="numeric"
+                          className="field pl-7 tabular-nums"
+                          value={quickBudget}
+                          onChange={(e) => setQuickBudget(Number(e.target.value))}
+                        />
+                      </div>
+                    </div>
+                  )}
+                </>
+              )}
+
+              <button type="submit" className="btn-primary w-full rounded-xl py-3 text-[14px] font-semibold">
+                {authTab === 'quick' ? 'Start Ordering with Genie' : authTab === 'login' ? 'Log In' : 'Create Account'}
+              </button>
+            </form>
+          </div>
+
+          <p className="mt-5 text-center text-[11.5px] text-ink-3">
+            Every action Genie takes is a traceable MCP tool call.
+          </p>
         </div>
       </div>
     );
   }
 
+  // -------------------------------------------------------------------------
+  // Ordering workspace
+  // -------------------------------------------------------------------------
+
   return (
-    <div className="relative flex h-screen flex-col text-slate-100 lg:grid lg:grid-cols-[290px_minmax(0,1fr)_350px] lg:grid-rows-1 lg:overflow-hidden">
-      <MotionBackground />
+    <div className="relative flex h-screen flex-col text-ink lg:grid lg:grid-cols-[290px_minmax(0,1fr)_350px] lg:grid-rows-1 lg:overflow-hidden">
+      <AmbientCanvas />
 
       {/* Left Sidebar: Profile & Orders */}
-      <aside className="relative z-10 flex min-h-0 min-w-0 flex-col border-b border-white/10 bg-slate-900/45 p-4 backdrop-blur-2xl lg:border-b-0 lg:border-r">
-        <div className="flex items-center justify-between">
-          <div className="flex items-center gap-2.5">
-            <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-gradient-to-br from-amber-400 to-amber-600 text-slate-950 shadow-md shadow-amber-500/20">
-              <Sparkles className="h-4 w-4" />
-            </div>
-            <span className="font-semibold tracking-tight text-white">Twiggy Genie</span>
+      <aside className="panel relative z-10 flex min-h-0 min-w-0 flex-col border-b border-line p-4 lg:border-b-0 lg:border-r">
+        <div className="flex items-center justify-between gap-2 pl-1">
+          <div className="flex min-w-0 items-center gap-2.5">
+            <BrandMark size={30} />
+            <span className="truncate text-[15px]">
+              <Wordmark />
+            </span>
           </div>
           <button
             type="button"
             title="Sign out"
+            aria-label="Sign out"
             onClick={() => {
               localStorage.removeItem('twiggy_token');
               setToken(null);
               setUser(null);
               setMessages([]);
             }}
-            className="rounded-xl p-1.5 text-slate-400 transition hover:bg-white/10 hover:text-white active:scale-95"
+            className="rounded-lg p-2 text-ink-3 transition hover:bg-black/[0.04] hover:text-ink active:scale-95"
           >
             <LogOut className="h-4 w-4" />
           </button>
         </div>
 
         {user && (
-          <div className="mt-4 rounded-2xl border border-white/10 bg-black/30 p-3.5 text-xs backdrop-blur-xl">
-            <div className="flex items-center gap-2 font-semibold text-white">
-              <User className="h-4 w-4 text-amber-400" />
-              {user.display_name}
-            </div>
-            <div className="mt-2 flex items-center gap-1.5 text-slate-400">
-              <MapPin className="h-3.5 w-3.5 shrink-0 text-slate-500" />
-              <span>
-                {user.city} · {user.address.line}
+          <div className="surface mt-5 rounded-2xl p-3.5">
+            <div className="flex items-center gap-3">
+              <span
+                aria-hidden="true"
+                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-saffron-tint text-[13px] font-semibold text-saffron-deep"
+              >
+                {initialsOf(user.display_name)}
               </span>
+              <div className="min-w-0">
+                <p className="truncate text-sm font-semibold text-ink">{user.display_name}</p>
+                <p className="mt-0.5 flex items-center gap-1 text-xs text-ink-3">
+                  <MapPin className="h-3 w-3 shrink-0" />
+                  <span className="truncate" title={`${user.city} · ${user.address.line}`}>
+                    {user.city} · {user.address.line}
+                  </span>
+                </p>
+              </div>
             </div>
-            <div className="mt-2.5 flex flex-wrap gap-1.5">
-              <span className="rounded-full border border-emerald-400/25 bg-emerald-500/15 px-2.5 py-0.5 text-emerald-300">
-                {user.diet}
+            <div className="mt-3 flex flex-wrap gap-1.5 text-[11.5px] font-medium">
+              <span
+                className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 ${
+                  user.diet === 'veg' || user.diet === 'jain' ? 'bg-herb-tint text-herb' : 'bg-well text-ink-2'
+                }`}
+              >
+                <VegMark type={dietToVegType(user.diet)} />
+                {DIET_LABEL[user.diet]}
               </span>
               {user.allergens.map((a) => (
-                <span
-                  key={a}
-                  className="rounded-full border border-rose-400/25 bg-rose-500/15 px-2.5 py-0.5 text-rose-300"
-                >
-                  no {a}
+                <span key={a} className="rounded-full bg-allergen-tint px-2.5 py-1 text-allergen">
+                  no {a.replace('_', ' ')}
                 </span>
               ))}
             </div>
           </div>
         )}
 
-        <div className="mt-5 flex-1 overflow-y-auto">
-          <h2 className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">Recent Orders</h2>
-          <div className="mt-2 space-y-2">
-            {orders.length === 0 && <p className="text-xs text-slate-500">No orders yet.</p>}
-            {orders.map((o) => (
-              <button
-                key={o.id}
-                type="button"
-                onClick={() => setActiveOrder(o)}
-                className={`w-full rounded-2xl border p-3 text-left text-xs transition active:scale-[0.99] ${
-                  activeOrder?.id === o.id
-                    ? 'border-amber-400/50 bg-amber-400/10 shadow-md shadow-amber-500/5'
-                    : 'border-white/10 bg-black/25 hover:border-white/20 hover:bg-white/5'
-                }`}
-              >
-                <div className="flex items-center justify-between font-semibold text-white">
-                  <span className="truncate">{o.restaurant.name}</span>
-                  <span>{o.total}</span>
-                </div>
-                <div className="mt-1.5 flex items-center justify-between text-slate-400">
-                  <span className="font-mono text-[10px]">{o.id.slice(0, 12)}…</span>
-                  <span className="rounded-full bg-white/10 px-2 py-0.5 text-[10px] font-medium text-amber-300">
-                    {o.status}
-                  </span>
-                </div>
-              </button>
-            ))}
+        <div className="mt-6 min-h-0 flex-1 overflow-y-auto">
+          <h2 className="pl-1 text-[11px] font-semibold uppercase tracking-[0.08em] text-ink-3">Recent Orders</h2>
+          <div className="mt-2.5 space-y-2">
+            {orders.length === 0 && <p className="pl-1 text-xs text-ink-3">No orders yet.</p>}
+            {orders.map((o) => {
+              const selected = activeOrder?.id === o.id;
+              return (
+                <button
+                  key={o.id}
+                  type="button"
+                  aria-pressed={selected}
+                  onClick={() => setActiveOrder(o)}
+                  className={`w-full rounded-xl border p-3 text-left text-xs transition duration-200 active:scale-[0.99] ${
+                    selected
+                      ? 'border-saffron/30 bg-white shadow-card ring-1 ring-saffron/15'
+                      : 'border-line bg-white/60 hover:bg-white hover:shadow-card'
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="truncate text-[13px] font-semibold text-ink">{o.restaurant.name}</span>
+                    <span className="shrink-0 font-semibold tabular-nums text-ink">{o.total}</span>
+                  </div>
+                  <div className="mt-1.5 flex items-center justify-between gap-2">
+                    <span className="truncate font-mono text-[10.5px] text-ink-3">{o.id.slice(0, 12)}…</span>
+                    <span
+                      className={`shrink-0 rounded-full px-2 py-0.5 text-[10.5px] font-semibold ${orderStatusTone(o.status)}`}
+                    >
+                      {orderStatusLabel(o.status)}
+                    </span>
+                  </div>
+                </button>
+              );
+            })}
           </div>
         </div>
       </aside>
 
       {/* Center: Streaming Genie Chat */}
-      <main className="relative z-10 flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-black/15 backdrop-blur-sm">
-        <header className="flex flex-wrap items-center justify-between gap-2 border-b border-white/10 bg-slate-900/35 px-5 py-3 backdrop-blur-xl">
-          <div className="flex items-center gap-2 text-xs text-slate-300">
-            <ShieldCheck className="h-4 w-4 text-emerald-400" />
-            <span>Code-enforced diet, allergen, confirmation &amp; prompt-injection guardrails</span>
+      <main className="relative z-10 flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
+        <header className="flex flex-wrap items-center justify-between gap-2 border-b border-line bg-white/55 px-5 py-3 backdrop-blur-xl">
+          <div className="flex min-w-0 items-center gap-2 text-xs text-ink-2">
+            <ShieldCheck className="h-4 w-4 shrink-0 text-herb" />
+            <span className="truncate">Code-enforced diet, allergen, confirmation &amp; prompt-injection guardrails</span>
           </div>
-          <div className="flex items-center gap-1.5 rounded-full border border-white/10 bg-white/5 px-2.5 py-1 text-[11px] text-slate-300">
-            <span className="h-1.5 w-1.5 rounded-full bg-emerald-400 motion-safe:animate-pulse" />
-            <Cpu className="h-3 w-3 text-amber-400" />
-            <span>{health?.llm ? `${health.llm.provider} · ${health.llm.model}` : 'MCP Engine Active'}</span>
+          <div
+            className="flex items-center gap-2 rounded-full border border-line bg-white px-2.5 py-1 text-[11px] font-medium text-ink-2 shadow-[0_1px_2px_rgba(0,0,0,0.04)]"
+            title={health?.llm ? 'LLM provider · model (live from /health)' : 'Genie engine status'}
+          >
+            <span aria-hidden="true" className={`live-dot ${health ? '' : 'live-dot--idle'}`} />
+            {health?.llm ? (
+              <span className="font-mono text-[10.5px]">{`${health.llm.provider} · ${health.llm.model}`}</span>
+            ) : (
+              <span>MCP Engine Active</span>
+            )}
           </div>
         </header>
 
         {errorMsg && (
-          <div className="mx-5 mt-3 rounded-xl border border-rose-500/40 bg-rose-950/40 px-3.5 py-2 text-xs text-rose-200 backdrop-blur-md">
-            {errorMsg}
+          <div className="mx-auto mt-3 w-full max-w-3xl px-5">
+            <div
+              role="alert"
+              className="animate-rise flex items-start gap-2.5 rounded-xl border border-allergen/15 bg-allergen-tint px-3.5 py-2.5 text-xs text-allergen"
+            >
+              <AlertTriangle className="mt-px h-3.5 w-3.5 shrink-0" />
+              <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">{errorMsg}</span>
+              <button
+                type="button"
+                aria-label="Dismiss error"
+                onClick={() => setErrorMsg(null)}
+                className="-m-1 rounded-md p-1 text-allergen/70 transition hover:bg-allergen/10 hover:text-allergen"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            </div>
           </div>
         )}
 
-        <div className="flex-1 space-y-4 overflow-y-auto p-5">
-          {messages.length === 0 && (
-            <div className="animate-message-in mx-auto mt-14 max-w-lg text-center">
-              <GenieEmblem size="lg" />
-              <h2 className="mt-8 bg-gradient-to-r from-amber-100 via-white to-emerald-100 bg-clip-text text-2xl font-semibold tracking-tight text-transparent">
-                Ask Genie to order for you
-              </h2>
-              <p className="mt-1.5 text-xs text-slate-400">
-                Natural language, Hinglish, or multi-turn edits. Every MCP tool call is traced live.
-              </p>
-              <div className="mt-5 flex flex-wrap justify-center gap-2">
-                {QUICK_PROMPTS.map((qp) => (
-                  <button
-                    key={qp}
-                    type="button"
-                    onClick={() => handleSend(qp)}
-                    className="rounded-full border border-white/10 bg-white/5 px-3.5 py-1.5 text-xs text-slate-200 backdrop-blur-md transition hover:border-amber-400/50 hover:bg-amber-400/10 hover:text-white active:scale-95"
-                  >
-                    {qp}
-                  </button>
-                ))}
+        <div className="flex-1 overflow-y-auto">
+          <div className="mx-auto w-full max-w-3xl space-y-5 px-5 py-6">
+            {messages.length === 0 && (
+              <div className="rise-stagger mx-auto mt-8 max-w-xl text-center sm:mt-14">
+                <div className="flex justify-center">
+                  <BrandMark size={48} />
+                </div>
+                <h2 className="mt-6 font-serif text-[30px] leading-tight tracking-[-0.01em] text-ink">
+                  What are you craving today?
+                </h2>
+                <p className="mx-auto mt-2 max-w-md text-[13.5px] leading-relaxed text-ink-2">
+                  Ask Genie to order for you — in plain English or Hinglish, with multi-turn edits. Every MCP tool
+                  call is traced live.
+                </p>
+                <div className="mt-7 grid gap-2 text-left sm:grid-cols-2">
+                  {QUICK_PROMPTS.map((qp) => (
+                    <button
+                      key={qp}
+                      type="button"
+                      onClick={() => handleSend(qp)}
+                      className="surface group flex items-start justify-between gap-3 rounded-xl px-3.5 py-3 text-[13px] leading-snug text-ink-2 transition duration-200 hover:-translate-y-px hover:border-saffron/30 hover:text-ink hover:shadow-lift active:translate-y-0 active:scale-[0.99]"
+                    >
+                      <span className="min-w-0">{qp}</span>
+                      <ArrowUpRight className="mt-0.5 h-3.5 w-3.5 shrink-0 text-ink-4 transition group-hover:text-saffron" />
+                    </button>
+                  ))}
+                </div>
               </div>
-            </div>
-          )}
+            )}
 
-          {messages.map((m) => {
-            const lastTool = m.toolCalls?.[m.toolCalls.length - 1];
-            const thinkingLabel = lastTool ? `Running ${lastTool.name}…` : 'Genie is thinking via MCP…';
-            return (
-            <div
-              key={m.id}
-              className={`animate-message-in flex min-w-0 ${m.role === 'user' ? 'justify-end' : 'justify-start'}`}
-            >
-              <div
-                className={`min-w-0 max-w-[85%] rounded-2xl px-4 py-3 text-sm leading-relaxed [overflow-wrap:anywhere] ${
-                  m.role === 'user'
-                    ? 'bg-gradient-to-br from-amber-400 to-amber-500 font-medium text-slate-950 shadow-lg shadow-amber-500/20'
-                    : 'border border-white/10 bg-slate-900/65 text-slate-100 shadow-lg backdrop-blur-xl'
-                }`}
-              >
-                {m.content ? (
-                  <FormattedMessage
-                    content={m.content}
-                    tone={m.role}
-                    trailing={m.streaming ? <span aria-hidden="true" className="streaming-caret" /> : undefined}
-                  />
-                ) : (
-                  m.streaming && <ThinkingIndicator label={thinkingLabel} />
-                )}
-                {m.toolCalls && m.toolCalls.length > 0 && <ToolTraceList calls={m.toolCalls} />}
-                {m.confirmation && (
-                  <ConfirmationCard
-                    conf={m.confirmation}
-                    disabled={sending}
-                    onConfirm={() => handleSend('yes')}
-                  />
-                )}
-              </div>
-            </div>
-            );
-          })}
-          <div ref={chatEndRef} />
+            {messages.map((m) => {
+              const lastTool = m.toolCalls?.[m.toolCalls.length - 1];
+              const thinkingLabel = lastTool ? `Running ${lastTool.name}…` : 'Genie is thinking via MCP…';
+              const isUser = m.role === 'user';
+              return (
+                <div
+                  key={m.id}
+                  className={`animate-rise flex min-w-0 gap-2.5 ${isUser ? 'justify-end' : 'justify-start'}`}
+                >
+                  {!isUser && <BrandMark size={26} className="mt-0.5" />}
+                  <div
+                    className={`min-w-0 max-w-[85%] rounded-2xl px-4 py-3 text-[14px] leading-relaxed [overflow-wrap:anywhere] ${
+                      isUser
+                        ? 'rounded-tr-md bg-saffron text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.14),0_1px_2px_rgba(194,65,12,0.25)]'
+                        : 'surface rounded-tl-md text-ink'
+                    }`}
+                  >
+                    {m.content ? (
+                      <FormattedMessage
+                        content={m.content}
+                        tone={m.role}
+                        trailing={m.streaming ? <span aria-hidden="true" className="streaming-caret" /> : undefined}
+                      />
+                    ) : (
+                      m.streaming && <ThinkingIndicator label={thinkingLabel} />
+                    )}
+                    {m.toolCalls && m.toolCalls.length > 0 && <ToolTraceList calls={m.toolCalls} />}
+                    {m.confirmation && (
+                      <ConfirmationCard
+                        conf={m.confirmation}
+                        disabled={sending}
+                        onConfirm={() => handleSend('yes')}
+                      />
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+            <div ref={chatEndRef} />
+          </div>
         </div>
 
         <form
@@ -1060,97 +1277,139 @@ export default function App() {
             e.preventDefault();
             handleSend();
           }}
-          className="border-t border-white/10 bg-slate-900/35 p-4 backdrop-blur-xl"
+          className="px-5 pb-4 pt-2"
         >
-          <div className="flex items-center gap-2 rounded-2xl border border-white/15 bg-black/40 px-3.5 py-2 shadow-inner transition focus-within:border-amber-400/50">
-            <button
-              type="button"
-              onClick={handleVoiceInput}
-              title="Voice input"
-              className={`rounded-xl p-2 transition active:scale-95 ${
-                listening ? 'bg-rose-500 text-white' : 'text-slate-400 hover:bg-white/10 hover:text-white'
-              }`}
-            >
-              {listening ? <MicOff className="h-4 w-4" /> : <Mic className="h-4 w-4" />}
-            </button>
-            <input
-              className="flex-1 bg-transparent text-sm text-white outline-none placeholder:text-slate-500"
-              placeholder="Ask Genie (e.g. 'spicy veg under 300 in 30 min, no peanuts')…"
-              value={input}
-              onChange={(e) => setInput(e.target.value)}
-            />
-            <button
-              type="submit"
-              disabled={sending || !input.trim()}
-              className="rounded-xl bg-gradient-to-r from-amber-400 to-amber-500 p-2 text-slate-950 shadow-md shadow-amber-500/20 transition hover:brightness-110 active:scale-95 disabled:opacity-40"
-            >
-              <Send className="h-4 w-4" />
-            </button>
+          <div className="mx-auto w-full max-w-3xl">
+            <div className="flex items-center gap-1.5 rounded-2xl border border-line bg-white p-1.5 pl-2 shadow-card transition duration-200 focus-within:border-saffron/40 focus-within:shadow-[0_0_0_4px_rgba(234,88,12,0.10),0_12px_32px_-12px_rgba(0,0,0,0.08)]">
+              <button
+                type="button"
+                onClick={handleVoiceInput}
+                title="Voice input"
+                aria-label="Voice input"
+                aria-pressed={listening}
+                className={`rounded-xl p-2 transition active:scale-95 ${
+                  listening ? 'bg-allergen-tint text-allergen' : 'text-ink-3 hover:bg-black/[0.04] hover:text-ink'
+                }`}
+              >
+                {listening ? <MicOff className="h-4 w-4" /> : <Mic className="h-4 w-4" />}
+              </button>
+              <input
+                aria-label="Message Genie"
+                className="min-w-0 flex-1 bg-transparent px-1 py-2 text-[14px] text-ink outline-none placeholder:text-ink-4"
+                placeholder="Ask Genie (e.g. 'spicy veg under 300 in 30 min, no peanuts')…"
+                value={input}
+                onChange={(e) => setInput(e.target.value)}
+              />
+              <button
+                type="submit"
+                aria-label="Send message"
+                disabled={sending || !input.trim()}
+                className="btn-primary flex h-9 w-9 shrink-0 items-center justify-center rounded-xl"
+              >
+                <ArrowUp className="h-4 w-4" strokeWidth={2.25} />
+              </button>
+            </div>
+            <p className="mt-2 text-center text-[11px] text-ink-3">
+              Genie never places an order without your confirmation.
+            </p>
           </div>
         </form>
       </main>
 
       {/* Right Sidebar: Live Cart & Order Tracker */}
-      <aside className="relative z-10 flex min-h-0 min-w-0 flex-col border-t border-white/10 bg-slate-900/45 p-4 backdrop-blur-2xl lg:overflow-y-auto lg:border-l lg:border-t-0">
-        <div className="flex items-center justify-between">
-          <h2 className="flex items-center gap-2 text-sm font-semibold text-white">
-            <ShoppingBag className="h-4 w-4 text-amber-400" />
+      <aside className="panel relative z-10 flex min-h-0 min-w-0 flex-col border-t border-line p-4 lg:overflow-y-auto lg:border-l lg:border-t-0">
+        <div className="flex items-center justify-between pl-1">
+          <h2 className="flex items-center gap-2 text-sm font-semibold text-ink">
+            <ShoppingBag className="h-4 w-4 text-ink-2" />
             Live Cart
+            {cart && cart.item_count > 0 && (
+              <span
+                aria-label={`${cart.item_count} items`}
+                className="rounded-full bg-saffron-tint px-1.5 py-px text-[10.5px] font-semibold tabular-nums text-saffron-deep"
+              >
+                {cart.item_count}
+              </span>
+            )}
           </h2>
           {cart && cart.items.length > 0 && (
             <button
               type="button"
-              onClick={() => token && clearCartApi(token).then((c) => setCart(c.cart))}
-              className="text-xs text-slate-400 transition hover:text-rose-400"
+              onClick={handleClearCart}
+              className="rounded-md px-1.5 py-0.5 text-xs font-medium text-ink-3 transition hover:bg-allergen-tint hover:text-allergen"
             >
               Clear
             </button>
           )}
         </div>
 
-        <div className="mt-3 rounded-2xl border border-white/10 bg-black/30 p-3.5 text-xs backdrop-blur-xl">
+        <div className="surface mt-3 rounded-2xl p-4 text-xs">
           {!cart || cart.items.length === 0 ? (
-            <p className="text-slate-500">Your cart is empty. Ask Genie to find a dish!</p>
+            <div className="flex flex-col items-center py-5 text-center">
+              <span className="flex h-10 w-10 items-center justify-center rounded-full bg-well text-ink-3">
+                <ShoppingBag className="h-[18px] w-[18px]" />
+              </span>
+              <p className="mt-3 max-w-[210px] text-[12.5px] leading-relaxed text-ink-3">
+                Your cart is empty. Ask Genie to find a dish!
+              </p>
+            </div>
           ) : (
             <>
-              <div className="font-semibold text-amber-300">{cart.restaurant?.name}</div>
-              <div className="mt-2.5 space-y-2.5">
-                {cart.items.map((it) => (
-                  <div key={it.dish_id} className="flex items-center justify-between gap-2">
-                    <div className="min-w-0 flex-1">
-                      <div className="truncate font-medium text-white">{it.name}</div>
-                      <div className="text-slate-400">{formatPaise(it.line_total_paise)}</div>
-                    </div>
-                    <div className="flex items-center gap-1">
-                      <button
-                        type="button"
-                        onClick={() => handleCartQty(it.dish_id, it.quantity - 1)}
-                        className="rounded-lg bg-white/10 p-1 transition hover:bg-white/20 active:scale-90"
-                      >
-                        <Minus className="h-3 w-3" />
-                      </button>
-                      <span className="w-5 text-center font-semibold">{it.quantity}</span>
-                      <button
-                        type="button"
-                        onClick={() => handleCartQty(it.dish_id, it.quantity + 1)}
-                        className="rounded-lg bg-white/10 p-1 transition hover:bg-white/20 active:scale-90"
-                      >
-                        <Plus className="h-3 w-3" />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => handleCartQty(it.dish_id, 0)}
-                        className="rounded-lg p-1 text-slate-500 transition hover:text-rose-400"
-                      >
-                        <Trash2 className="h-3 w-3" />
-                      </button>
-                    </div>
-                  </div>
-                ))}
+              <div className="flex items-center justify-between gap-2">
+                <span className="truncate text-[13px] font-semibold text-ink">{cart.restaurant?.name}</span>
+                {cart.restaurant && <span className="shrink-0 text-[11px] text-ink-3">{cart.restaurant.city}</span>}
               </div>
-              <div className="mt-3 flex items-center justify-between border-t border-white/10 pt-2.5 font-semibold text-white">
-                <span>Subtotal</span>
-                <span className="text-amber-300">{cart.subtotal}</span>
+              <ul className="mt-3 divide-y divide-line">
+                {cart.items.map((it) => (
+                  <li key={it.dish_id} className="flex items-center justify-between gap-3 py-2.5 first:pt-0 last:pb-0">
+                    <div className="flex min-w-0 flex-1 items-start gap-2">
+                      <VegMark type={it.veg_type} className="mt-[3px]" />
+                      <div className="min-w-0">
+                        <div className="truncate text-[13px] font-medium text-ink" title={it.name}>
+                          {it.name}
+                        </div>
+                        <div className="mt-0.5 tabular-nums text-ink-3">{formatPaise(it.line_total_paise)}</div>
+                      </div>
+                    </div>
+                    <div className="flex shrink-0 items-center gap-1">
+                      <div className="flex items-center rounded-lg border border-line bg-white shadow-[0_1px_2px_rgba(0,0,0,0.04)]">
+                        <button
+                          type="button"
+                          aria-label={`Decrease ${it.name}`}
+                          onClick={() => handleCartQty(it.dish_id, it.quantity - 1)}
+                          className="rounded-l-lg p-1.5 text-ink-2 transition hover:bg-black/[0.04] hover:text-ink active:scale-90"
+                        >
+                          <Minus className="h-3 w-3" strokeWidth={2.5} />
+                        </button>
+                        <span className="w-6 overflow-hidden text-center text-[12.5px] font-semibold tabular-nums text-ink">
+                          <span key={it.quantity} className="qty-tick">
+                            {it.quantity}
+                          </span>
+                        </span>
+                        <button
+                          type="button"
+                          aria-label={`Increase ${it.name}`}
+                          onClick={() => handleCartQty(it.dish_id, it.quantity + 1)}
+                          className="rounded-r-lg p-1.5 text-ink-2 transition hover:bg-black/[0.04] hover:text-ink active:scale-90"
+                        >
+                          <Plus className="h-3 w-3" strokeWidth={2.5} />
+                        </button>
+                      </div>
+                      <button
+                        type="button"
+                        aria-label={`Remove ${it.name}`}
+                        onClick={() => handleCartQty(it.dish_id, 0)}
+                        className="rounded-lg p-1.5 text-ink-4 transition hover:bg-allergen-tint hover:text-allergen"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+              <div className="perforation mt-3.5" />
+              <div className="flex items-baseline justify-between pt-3">
+                <span className="text-[13px] font-medium text-ink-2">Subtotal</span>
+                <span className="text-[15px] font-semibold tabular-nums text-ink">{cart.subtotal}</span>
               </div>
             </>
           )}
@@ -1158,21 +1417,21 @@ export default function App() {
 
         {/* Live Order Tracker */}
         {activeOrder && (
-          <div className="animate-message-in mt-5 rounded-2xl border border-white/10 bg-black/30 p-4 text-xs backdrop-blur-xl">
+          <div className="surface animate-rise mt-5 rounded-2xl p-4 text-xs">
             <div className="flex items-center justify-between gap-2">
-              <span className="flex items-center gap-1.5 font-semibold text-white">
-                <Clock className="h-4 w-4 text-amber-400" />
+              <span className="flex items-center gap-2 text-[13px] font-semibold text-ink">
+                <Clock className="h-4 w-4 text-ink-2" />
                 Live Order Tracker
               </span>
-              <span className="truncate font-mono text-[10px] text-slate-400">{activeOrder.id.slice(0, 10)}</span>
+              <span className="truncate font-mono text-[10.5px] text-ink-3">{activeOrder.id.slice(0, 10)}</span>
             </div>
-            <p className="mt-1 truncate text-slate-400">
-              {activeOrder.restaurant.name} · {activeOrder.total}
+            <p className="mt-1 truncate text-ink-3">
+              {activeOrder.restaurant.name} · <span className="tabular-nums">{activeOrder.total}</span>
             </p>
 
             {activeOrder.status === 'CANCELLED' ? (
-              <div className="mt-3 flex items-center gap-2 rounded-xl border border-rose-400/25 bg-rose-500/15 p-2.5 text-rose-200">
-                <XCircle className="h-4 w-4" />
+              <div className="mt-3.5 flex items-center gap-2 rounded-xl bg-allergen-tint px-3 py-2.5 text-[12.5px] font-medium text-allergen">
+                <XCircle className="h-4 w-4 shrink-0" />
                 Order Cancelled
               </div>
             ) : (
@@ -1182,14 +1441,8 @@ export default function App() {
             {(activeOrder.status === 'PLACED' || activeOrder.status === 'ACCEPTED') && (
               <button
                 type="button"
-                onClick={() =>
-                  token &&
-                  cancelOrderApi(token, activeOrder.id).then((r) => {
-                    setActiveOrder(r.order);
-                    setOrders((prev) => prev.map((o) => (o.id === r.order.id ? r.order : o)));
-                  })
-                }
-                className="mt-3.5 w-full rounded-xl border border-rose-500/35 py-2 text-rose-300 transition hover:bg-rose-500/10 active:scale-[0.98]"
+                onClick={() => handleCancelOrder(activeOrder.id)}
+                className="mt-3.5 w-full rounded-xl border border-allergen/20 bg-white py-2 text-[12.5px] font-medium text-allergen transition hover:bg-allergen-tint active:scale-[0.98]"
               >
                 Cancel Order
               </button>
