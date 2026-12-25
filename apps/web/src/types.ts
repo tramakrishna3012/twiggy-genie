@@ -62,6 +62,16 @@ export interface ToolTraceEntry {
   durationMs: number;
 }
 
+export interface HealthInfo {
+  status: string;
+  service?: string;
+  genie_mode?: 'llm' | 'deterministic';
+  llm?: { provider: string; model: string } | null;
+  simulator_running?: boolean;
+  restaurants?: number;
+  dishes?: number;
+}
+
 export interface ChatMessage {
   id: string;
   role: 'user' | 'assistant';
