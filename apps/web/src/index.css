@@ -1,1 +1,92 @@
 @import "tailwindcss";
+
+@layer base {
+  :root {
+    color-scheme: dark;
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", "Inter", system-ui, sans-serif;
+  }
+
+  body {
+    background-color: #05070d;
+    overflow-x: hidden;
+  }
+}
+
+/* GPU-accelerated ambient motion aurora background */
+@keyframes auroraFloat1 {
+  0%, 100% {
+    transform: translate3d(-8%, -6%, 0) scale(1) rotate(0deg);
+  }
+  33% {
+    transform: translate3d(12%, 8%, 0) scale(1.12) rotate(12deg);
+  }
+  66% {
+    transform: translate3d(-4%, 14%, 0) scale(0.95) rotate(-8deg);
+  }
+}
+
+@keyframes auroraFloat2 {
+  0%, 100% {
+    transform: translate3d(10%, 12%, 0) scale(1.05) rotate(0deg);
+  }
+  40% {
+    transform: translate3d(-14%, -6%, 0) scale(0.92) rotate(-14deg);
+  }
+  75% {
+    transform: translate3d(6%, -12%, 0) scale(1.14) rotate(10deg);
+  }
+}
+
+@keyframes auroraFloat3 {
+  0%, 100% {
+    transform: translate3d(0%, 0%, 0) scale(1);
+  }
+  50% {
+    transform: translate3d(-10%, -10%, 0) scale(1.15);
+  }
+}
+
+@keyframes messageIn {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 10px, 0) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+.aurora-orb-1 {
+  animation: auroraFloat1 22s ease-in-out infinite;
+  will-change: transform;
+}
+
+.aurora-orb-2 {
+  animation: auroraFloat2 28s ease-in-out infinite;
+  will-change: transform;
+}
+
+.aurora-orb-3 {
+  animation: auroraFloat3 18s ease-in-out infinite;
+  will-change: transform;
+}
+
+.animate-message-in {
+  animation: messageIn 0.36s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+/* Subtle dot grid overlay */
+.bg-mesh-grid {
+  background-image: radial-gradient(rgba(255, 255, 255, 0.06) 1px, transparent 1px);
+  background-size: 28px 28px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .aurora-orb-1,
+  .aurora-orb-2,
+  .aurora-orb-3,
+  .animate-message-in {
+    animation: none !important;
+  }
+}
