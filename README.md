@@ -113,7 +113,21 @@ npm run dev:bff       # Genie Agent BFF + /api & /mcp proxy (http://127.0.0.1:42
 npm run dev:web       # Genie Web App (http://localhost:5173)
 ```
 
-### Step 4: Get a Test Bearer Token (`POST /api/eval/token`)
+### Step 4: Test Logins & Eval Bearer Token
+
+#### Pre-Seeded Demo Logins (Web UI `Login` Tab or `POST /api/auth/login`)
+Seeding creates one demo account per city (password for all: **`twiggy-demo-123`**):
+
+| City | Email | Password | Diet | Allergens |
+|---|---|---|---|---|
+| Bengaluru | `demo.bengaluru@twiggy.test` | `twiggy-demo-123` | `veg` | `peanut` |
+| Mumbai | `demo.mumbai@twiggy.test` | `twiggy-demo-123` | `jain` | `—` |
+| Chennai | `demo.chennai@twiggy.test` | `twiggy-demo-123` | `nonveg` | `shellfish` |
+| Delhi | `demo.delhi@twiggy.test` | `twiggy-demo-123` | `veg` | `—` |
+| Pune | `demo.pune@twiggy.test` | `twiggy-demo-123` | `veg` | `—` |
+| Hyderabad | `demo.hyderabad@twiggy.test` | `twiggy-demo-123` | `veg` | `soy` |
+
+You can also use the **Quick Profile** tab in the Web UI or mint a fresh token via `POST /api/eval/token`:
 
 ```bash
 curl -s -X POST https://129-80-14-151.sslip.io/api/eval/token \
@@ -204,6 +218,35 @@ Executed end-to-end across all **40 intents** in `dataset/twiggy_genie_v1/intent
 | **Average Tool Calls / Intent** | **5.08** |
 | **Average Latency** | **148.6 ms** |
 | **Estimated Cost (Deterministic MCP)** | **$0.0000** |
+
+---
+
+## Feature Status
+
+| Requirement | Status | Implementation |
+|---|---|---|
+| **M1 Auth & Profile** | Done | Signup/login (`scrypt`), profile (diet, allergens, city, address, budget), per-user isolation |
+| **M2 Commerce API** | Done | Search filters, Haversine ETA (`prep_minutes + travel`), `is_open: false` blocks, order simulator (`PLACED → ACCEPTED → PREPARING → OUT_FOR_DELIVERY → DELIVERED`) |
+| **M3 MCP Server** (`/mcp`) | Done | Streamable HTTP, Bearer auth, typed Zod schemas, all 8 required tools (`search_restaurants`, `get_menu`, `add_to_cart`, `view_cart`, `preview_order`, `place_order`, `track_order`, `cancel_order`) + helpers |
+| **M4 Genie Agent** | Done | Natural-language ordering over MCP, multi-turn edits (`"make it two"`, `"swap for less spicy"`), 1 clarifying question when ambiguous, preview + `"yes"` confirmation gate |
+| **M5 Code Guardrails** | Done | Code-enforced diet & 7-bit allergen checks, single-use `confirmation_id` (`oc_...`), double confirmation above ₹2,000 (`HIGH_VALUE_RECONFIRM_REQUIRED`), prompt-injection defense |
+| **M6 Evals** | Done | `scripts/eval.ts` runs all 40/40 intents end-to-end (100% pass, 0 violations) |
+| **G1 Streaming & Tool Trace** | Done | SSE `/api/chat` with collapsible `MCP Tool Trace` |
+| **G2 Preference Memory** | Done | `get_order_history` MCP tool + `"my usual"` / `"reorder"` recall |
+| **G3 Live Order Tracking** | Done | SSE `/api/orders/:id/stream` pushing real-time status updates to the 5-step tracker |
+| **Bonus: Voice & Hinglish** | Done | Web Speech API mic input + Hinglish support (`do`, `teen`, `teekha`, `haan`, `kar do`) |
+
+---
+
+## AI Usage Log
+
+| Phase | AI Tool / Model | How It Was Used |
+|---|---|---|
+| **Architecture & Specs** | Antigravity + Claude CLI (`opus`) | Authored `PRD.md`, `SECURITY.md`, `SYSTEM_DESIGN.md`, `DB_DESIGN.md`, `RULEBOOK.md`, `FLOW_EXPLANATION.md`, `ARCHITECTURE.md`, and `DESIGN.md` |
+| **Backend & DB** | Claude CLI (`opus`) | Implemented `packages/shared`, `apps/commerce-api` (SQLite `STRICT` schema, seeder, guardrails, simulator), and 66 unit/integration tests |
+| **MCP Server & Genie BFF** | Antigravity + Claude CLI (`opus`) | Implemented `apps/mcp-server` (`/mcp`), `apps/genie-bff` (multi-provider LLM + OpenCode auto-switching + deterministic MCP fallback), `apps/server`, and OCI/Vercel configs |
+| **Frontend UI/UX** | Antigravity + Claude CLI (`opus`) | Built and refined `apps/web` (React + Vite + Tailwind) to an Apple/Swiggy editorial daylight UI with custom SVG mark, live cart, and order tracker |
+| **Verification & Media** | Antigravity + Playwright/FFmpeg | Ran 91/91 tests, 40/40 M6 evals, live OCI HTTPS verification, and captured screenshots + demo video |
 
 ---
 
